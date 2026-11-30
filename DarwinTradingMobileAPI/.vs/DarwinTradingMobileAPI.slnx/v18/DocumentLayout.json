@@ -3,6 +3,10 @@
   "WorkspaceRootPath": "C:\\Users\\alnae\\Downloads\\DarwinTradingMobile\\DarwinTradingMobileAPI\\",
   "Documents": [
     {
+      "AbsoluteMoniker": "D:0:0:{BAE5C88C-9C6C-2827-21C7-115ACA9F49AB}|DarwinTradingMobileAPI\\DarwinTradingMobileAPI.csproj|c:\\users\\alnae\\downloads\\darwintradingmobile\\darwintradingmobileapi\\darwintradingmobileapi\\program.cs||{A6C744A8-0E4A-4FC6-886A-064283054674}",
+      "RelativeMoniker": "D:0:0:{BAE5C88C-9C6C-2827-21C7-115ACA9F49AB}|DarwinTradingMobileAPI\\DarwinTradingMobileAPI.csproj|solutionrelative:darwintradingmobileapi\\program.cs||{A6C744A8-0E4A-4FC6-886A-064283054674}"
+    },
+    {
       "AbsoluteMoniker": "D:0:0:{BAE5C88C-9C6C-2827-21C7-115ACA9F49AB}|DarwinTradingMobileAPI\\DarwinTradingMobileAPI.csproj|c:\\users\\alnae\\downloads\\darwintradingmobile\\darwintradingmobileapi\\darwintradingmobileapi\\controllers\\supplierscontroller.cs||{A6C744A8-0E4A-4FC6-886A-064283054674}",
       "RelativeMoniker": "D:0:0:{BAE5C88C-9C6C-2827-21C7-115ACA9F49AB}|DarwinTradingMobileAPI\\DarwinTradingMobileAPI.csproj|solutionrelative:darwintradingmobileapi\\controllers\\supplierscontroller.cs||{A6C744A8-0E4A-4FC6-886A-064283054674}"
     },
@@ -55,10 +59,6 @@
       "RelativeMoniker": "D:0:0:{BAE5C88C-9C6C-2827-21C7-115ACA9F49AB}|DarwinTradingMobileAPI\\DarwinTradingMobileAPI.csproj|solutionrelative:darwintradingmobileapi\\mobilesessioncleaner.cs||{A6C744A8-0E4A-4FC6-886A-064283054674}"
     },
     {
-      "AbsoluteMoniker": "D:0:0:{BAE5C88C-9C6C-2827-21C7-115ACA9F49AB}|DarwinTradingMobileAPI\\DarwinTradingMobileAPI.csproj|c:\\users\\alnae\\downloads\\darwintradingmobile\\darwintradingmobileapi\\darwintradingmobileapi\\program.cs||{A6C744A8-0E4A-4FC6-886A-064283054674}",
-      "RelativeMoniker": "D:0:0:{BAE5C88C-9C6C-2827-21C7-115ACA9F49AB}|DarwinTradingMobileAPI\\DarwinTradingMobileAPI.csproj|solutionrelative:darwintradingmobileapi\\program.cs||{A6C744A8-0E4A-4FC6-886A-064283054674}"
-    },
-    {
       "AbsoluteMoniker": "D:0:0:{BAE5C88C-9C6C-2827-21C7-115ACA9F49AB}|DarwinTradingMobileAPI\\DarwinTradingMobileAPI.csproj|c:\\users\\alnae\\downloads\\darwintradingmobile\\darwintradingmobileapi\\darwintradingmobileapi\\properties\\launchsettings.json||{90A6B3A7-C1A3-4009-A288-E2FF89E96FA0}",
       "RelativeMoniker": "D:0:0:{BAE5C88C-9C6C-2827-21C7-115ACA9F49AB}|DarwinTradingMobileAPI\\DarwinTradingMobileAPI.csproj|solutionrelative:darwintradingmobileapi\\properties\\launchsettings.json||{90A6B3A7-C1A3-4009-A288-E2FF89E96FA0}"
     },
@@ -94,7 +94,7 @@
       "DocumentGroups": [
         {
           "DockedHeight": 184,
-          "SelectedChildIndex": 1,
+          "SelectedChildIndex": 12,
           "Children": [
             {
               "$type": "Bookmark",
@@ -102,21 +102,20 @@
             },
             {
               "$type": "Document",
-              "DocumentIndex": 0,
+              "DocumentIndex": 1,
               "Title": "SuppliersController.cs",
               "DocumentMoniker": "C:\\Users\\alnae\\Downloads\\DarwinTradingMobile\\DarwinTradingMobileAPI\\DarwinTradingMobileAPI\\Controllers\\SuppliersController.cs",
               "RelativeDocumentMoniker": "DarwinTradingMobileAPI\\Controllers\\SuppliersController.cs",
               "ToolTip": "C:\\Users\\alnae\\Downloads\\DarwinTradingMobile\\DarwinTradingMobileAPI\\DarwinTradingMobileAPI\\Controllers\\SuppliersController.cs",
               "RelativeToolTip": "DarwinTradingMobileAPI\\Controllers\\SuppliersController.cs",
-              "ViewState": "AgIAAAAAAAAAAAAAAAAAABkAAAAfAAAAAAAAAA==",
+              "ViewState": "AgIAAAEAAAAAAAAAAAAIwAwAAAAPAAAAAAAAAA==",
               "Icon": "ae27a6b0-e345-4288-96df-5eaf394ee369.000738|",
               "WhenOpened": "2026-11-24T02:36:23.722Z",
-              "EditorCaption": "",
               "OwnerCaption": "%2"
             },
             {
               "$type": "Document",
-              "DocumentIndex": 6,
+              "DocumentIndex": 7,
               "Title": "MobileAccess.cs",
               "DocumentMoniker": "C:\\Users\\alnae\\Downloads\\DarwinTradingMobile\\DarwinTradingMobileAPI\\DarwinTradingMobileAPI\\Services\\MobileAccess.cs",
               "RelativeDocumentMoniker": "DarwinTradingMobileAPI\\Services\\MobileAccess.cs",
@@ -129,7 +128,7 @@
             },
             {
               "$type": "Document",
-              "DocumentIndex": 7,
+              "DocumentIndex": 8,
               "Title": "LiveController.cs",
               "DocumentMoniker": "C:\\Users\\alnae\\Downloads\\DarwinTradingMobile\\DarwinTradingMobileAPI\\DarwinTradingMobileAPI\\Controllers\\LiveController.cs",
               "RelativeDocumentMoniker": "DarwinTradingMobileAPI\\Controllers\\LiveController.cs",
@@ -142,7 +141,7 @@
             },
             {
               "$type": "Document",
-              "DocumentIndex": 9,
+              "DocumentIndex": 10,
               "Title": "WeatherForecastController.cs",
               "DocumentMoniker": "C:\\Users\\alnae\\Downloads\\DarwinTradingMobile\\DarwinTradingMobileAPI\\DarwinTradingMobileAPI\\Controllers\\WeatherForecastController.cs",
               "RelativeDocumentMoniker": "DarwinTradingMobileAPI\\Controllers\\WeatherForecastController.cs",
@@ -155,7 +154,7 @@
             },
             {
               "$type": "Document",
-              "DocumentIndex": 12,
+              "DocumentIndex": 13,
               "Title": "MobileSessionCleaner.cs",
               "DocumentMoniker": "C:\\Users\\alnae\\Downloads\\DarwinTradingMobile\\DarwinTradingMobileAPI\\DarwinTradingMobileAPI\\MobileSessionCleaner.cs",
               "RelativeDocumentMoniker": "DarwinTradingMobileAPI\\MobileSessionCleaner.cs",
@@ -168,7 +167,7 @@
             },
             {
               "$type": "Document",
-              "DocumentIndex": 1,
+              "DocumentIndex": 2,
               "Title": "SessionController.cs",
               "DocumentMoniker": "C:\\Users\\alnae\\Downloads\\DarwinTradingMobile\\DarwinTradingMobileAPI\\DarwinTradingMobileAPI\\Services\\SessionController.cs",
               "RelativeDocumentMoniker": "DarwinTradingMobileAPI\\Services\\SessionController.cs",
@@ -181,7 +180,7 @@
             },
             {
               "$type": "Document",
-              "DocumentIndex": 11,
+              "DocumentIndex": 12,
               "Title": "SessionService.cs",
               "DocumentMoniker": "C:\\Users\\alnae\\Downloads\\DarwinTradingMobile\\DarwinTradingMobileAPI\\DarwinTradingMobileAPI\\Services\\SessionService.cs",
               "RelativeDocumentMoniker": "DarwinTradingMobileAPI\\Services\\SessionService.cs",
@@ -194,7 +193,7 @@
             },
             {
               "$type": "Document",
-              "DocumentIndex": 8,
+              "DocumentIndex": 9,
               "Title": "ProductService.cs",
               "DocumentMoniker": "C:\\Users\\alnae\\Downloads\\DarwinTradingMobile\\DarwinTradingMobileAPI\\DarwinTradingMobileAPI\\Services\\ProductService.cs",
               "RelativeDocumentMoniker": "DarwinTradingMobileAPI\\Services\\ProductService.cs",
@@ -207,7 +206,7 @@
             },
             {
               "$type": "Document",
-              "DocumentIndex": 3,
+              "DocumentIndex": 4,
               "Title": "DeliveriesController.cs",
               "DocumentMoniker": "C:\\Users\\alnae\\Downloads\\DarwinTradingMobile\\DarwinTradingMobileAPI\\DarwinTradingMobileAPI\\Controllers\\DeliveriesController.cs",
               "RelativeDocumentMoniker": "DarwinTradingMobileAPI\\Controllers\\DeliveriesController.cs",
@@ -233,7 +232,7 @@
             },
             {
               "$type": "Document",
-              "DocumentIndex": 10,
+              "DocumentIndex": 11,
               "Title": "PasswordHasher.cs",
               "DocumentMoniker": "C:\\Users\\alnae\\Downloads\\DarwinTradingMobile\\DarwinTradingMobileAPI\\DarwinTradingMobileAPI\\Services\\PasswordHasher.cs",
               "RelativeDocumentMoniker": "DarwinTradingMobileAPI\\Services\\PasswordHasher.cs",
@@ -246,15 +245,16 @@
             },
             {
               "$type": "Document",
-              "DocumentIndex": 13,
+              "DocumentIndex": 0,
               "Title": "Program.cs",
               "DocumentMoniker": "C:\\Users\\alnae\\Downloads\\DarwinTradingMobile\\DarwinTradingMobileAPI\\DarwinTradingMobileAPI\\Program.cs",
               "RelativeDocumentMoniker": "DarwinTradingMobileAPI\\Program.cs",
               "ToolTip": "C:\\Users\\alnae\\Downloads\\DarwinTradingMobile\\DarwinTradingMobileAPI\\DarwinTradingMobileAPI\\Program.cs",
               "RelativeToolTip": "DarwinTradingMobileAPI\\Program.cs",
-              "ViewState": "AgIAADgAAAAAAAAAAADwv10AAAAKAAAAAAAAAA==",
+              "ViewState": "AgIAAE0AAAAAAAAAAAAWwFYAAAAEAAAAAAAAAA==",
               "Icon": "ae27a6b0-e345-4288-96df-5eaf394ee369.000738|",
               "WhenOpened": "2026-11-18T15:14:01.524Z",
+              "EditorCaption": "",
               "OwnerCaption": "%2"
             },
             {
@@ -272,7 +272,7 @@
             },
             {
               "$type": "Document",
-              "DocumentIndex": 4,
+              "DocumentIndex": 5,
               "Title": "ProductsController.cs",
               "DocumentMoniker": "C:\\Users\\alnae\\Downloads\\DarwinTradingMobile\\DarwinTradingMobileAPI\\DarwinTradingMobileAPI\\Controllers\\ProductsController.cs",
               "RelativeDocumentMoniker": "DarwinTradingMobileAPI\\Controllers\\ProductsController.cs",
@@ -285,7 +285,7 @@
             },
             {
               "$type": "Document",
-              "DocumentIndex": 2,
+              "DocumentIndex": 3,
               "Title": "AuthController.cs",
               "DocumentMoniker": "C:\\Users\\alnae\\Downloads\\DarwinTradingMobile\\DarwinTradingMobileAPI\\DarwinTradingMobileAPI\\Services\\AuthController.cs",
               "RelativeDocumentMoniker": "DarwinTradingMobileAPI\\Services\\AuthController.cs",
@@ -298,7 +298,7 @@
             },
             {
               "$type": "Document",
-              "DocumentIndex": 5,
+              "DocumentIndex": 6,
               "Title": "AuthService.cs",
               "DocumentMoniker": "C:\\Users\\alnae\\Downloads\\DarwinTradingMobile\\DarwinTradingMobileAPI\\DarwinTradingMobileAPI\\Services\\AuthService.cs",
               "RelativeDocumentMoniker": "DarwinTradingMobileAPI\\Services\\AuthService.cs",
