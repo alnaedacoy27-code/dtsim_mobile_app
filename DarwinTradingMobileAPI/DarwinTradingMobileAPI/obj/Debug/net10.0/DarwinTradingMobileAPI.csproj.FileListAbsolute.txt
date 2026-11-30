@@ -115,3 +115,4 @@ C:\Users\alnae\AppData\Local\Temp\claude\mobileapi_build\DarwinTradingMobileAPI.
 C:\Users\alnae\AppData\Local\Temp\claude\mobileapi_build\DarwinTradingMobileAPI.runtimeconfig.dev.json
 C:\Users\alnae\AppData\Local\Temp\claude\mobileapi_build\DarwinTradingMobileAPI.dll
 C:\Users\alnae\AppData\Local\Temp\claude\mobileapi_build\DarwinTradingMobileAPI.pdb
+C:\Users\alnae\Downloads\DarwinTradingMobile\DarwinTradingMobileAPI\DarwinTradingMobileAPI\obj\Debug\net10.0\staticwebassets.upToDateCheck.txt
