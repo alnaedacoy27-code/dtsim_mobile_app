@@ -65,7 +65,7 @@ public class AuthService
                 SELECT id, username, password_hash, full_name, role,
                        is_active, is_locked, failed_attempts,
                        COALESCE(locked_until > NOW(), 0) AS temp_locked,
-                       COALESCE(TIMESTAMPDIFF(MINUTE, NOW(), locked_until), 0) AS mins_left
+                       COALESCE(CEIL(TIMESTAMPDIFF(SECOND, NOW(), locked_until) / 60), 0) AS mins_left
                 FROM users
                 WHERE username = @username
                 """, connection);
@@ -108,7 +108,7 @@ public class AuthService
             {
                 return new LoginResult
                 {
-                    Message = $"Too many failed attempts. Try again in about {minutesLeft + 1} minute(s)."
+                    Message = $"Too many failed attempts. Try again in about {Math.Max(1, minutesLeft)} minute(s)."
                 };
             }
 
@@ -160,7 +160,7 @@ public class AuthService
                         ? "Invalid username or password."
                         : failedAttempts + 1 >= 5
                             ? "Too many failed attempts. This account is locked for 15 minutes."
-                            : $"Invalid username or password. {4 - failedAttempts} attempt(s) left."
+                            : "Invalid username or password." // same as an unknown username: no hint which usernames exist
                 };
             }
 
