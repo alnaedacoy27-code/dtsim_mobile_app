@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import '../models/delivery_models.dart';
 import '../models/inventory_models.dart';
+import '../services/units.dart';
 import '../services/api_service.dart';
 import '../services/session_guard.dart';
 import '../services/live_sync.dart' show deliveriesChanged;
@@ -136,6 +137,7 @@ class _DeliveryDetailScreenState extends State<DeliveryDetailScreen> {
       builder: (_) => _ItemSheet(
         batchId: widget.batchId,
         productId: product.id,
+        unit: product.unit,
         title: product.measurement.isEmpty
             ? product.name
             : '${product.name} · ${product.measurement}',
@@ -156,6 +158,7 @@ class _DeliveryDetailScreenState extends State<DeliveryDetailScreen> {
       builder: (_) => _ItemSheet(
         batchId: widget.batchId,
         productId: item.productId,
+        unit: item.unit,
         title: item.title,
         existing: item,
       ),
@@ -359,12 +362,13 @@ class _DeliveryDetailScreenState extends State<DeliveryDetailScreen> {
 
   Widget _itemCard(DeliveryItem i) {
     final b = _b!;
+    final packWord = i.isKilo ? 'sack' : 'pack';
     final qtyText = i.byPack
-        ? '${i.enteredQty} pack${i.enteredQty == 1 ? '' : 's'} × ${i.packSize} pcs = ${i.qty} pcs'
-        : '${i.qty} pcs';
+        ? '${qtyNumber(i.enteredQty)} $packWord${i.enteredQty == 1 ? '' : 's'} × ${formatQty(i.packSize, i.unit)} = ${formatQty(i.qty, i.unit)}'
+        : formatQty(i.qty, i.unit);
     final costText = i.byPack
-        ? '₱${formatMoney(i.enteredCost)} per pack'
-        : '₱${formatMoney(i.enteredCost)} per piece';
+        ? '₱${formatMoney(i.enteredCost)} per $packWord'
+        : '₱${formatMoney(i.enteredCost)} per ${perUnit(i.unit)}';
 
     return Card(
       child: ListTile(
@@ -536,7 +540,7 @@ class _ProductPickerPageState extends State<_ProductPickerPage> {
                                         fontWeight: FontWeight.w700),
                                   ),
                                   subtitle: Text(
-                                      '${p.categoryName}  ·  ${p.barcode}\nOn hand: ${p.qtyOnHand}'),
+                                      '${p.categoryName}  ·  ${p.barcode}\nOn hand: ${formatQty(p.qtyOnHand, p.unit)}'),
                                   isThreeLine: true,
                                   trailing: const Icon(Icons.add_circle_outline),
                                 ),
@@ -576,9 +580,13 @@ class _ItemSheet extends StatefulWidget {
     required this.batchId,
     required this.productId,
     required this.title,
+    this.unit = unitPiece,
     this.defaultPrice,
     this.existing,
   });
+
+  /// 'piece' or 'kilo': kilos take weights with 3 decimals, and a pack is a sack of N kg.
+  final String unit;
 
   @override
   State<_ItemSheet> createState() => _ItemSheetState();
@@ -610,8 +618,8 @@ class _ItemSheetState extends State<_ItemSheet> {
     final e = widget.existing;
     if (e != null) {
       _byPack = e.byPack;
-      _qty.text = '${e.enteredQty}';
-      if (e.byPack) _pack.text = '${e.packSize}';
+      _qty.text = qtyNumber(e.enteredQty).replaceAll(',', '');
+      if (e.byPack) _pack.text = qtyNumber(e.packSize).replaceAll(',', '');
       _cost.text = _num(e.enteredCost);
       _price.text = _num(e.sellingPrice);
     } else if (widget.defaultPrice != null && widget.defaultPrice! > 0) {
@@ -643,9 +651,13 @@ class _ItemSheetState extends State<_ItemSheet> {
     return '₱$whole.${parts[1]}';
   }
 
-  static String _describe(bool byPack, int pack, double entered, double perPiece) => byPack
-      ? '₱${formatMoney(entered)} per pack of $pack (${_cost4(perPiece)} per piece)'
-      : '${_cost4(perPiece)} per piece';
+  bool get _kilo => isKiloUnit(widget.unit);
+  String get _per => perUnit(widget.unit);
+  String get _packWord => _kilo ? 'sack' : 'pack';
+
+  String _describe(bool byPack, double pack, double entered, double perPiece) => byPack
+      ? '₱${formatMoney(entered)} per $_packWord of ${formatQty(pack, widget.unit)} (${_cost4(perPiece)} per $_per)'
+      : '${_cost4(perPiece)} per $_per';
 
   String _lastText(LastPrice l) =>
       _describe(l.costMode == 'pack', l.packSize, l.enteredCost, l.costPrice);
@@ -663,7 +675,9 @@ class _ItemSheetState extends State<_ItemSheet> {
         if (e == null) {
           // Start from what this supplier charged last time.
           _byPack = last.costMode == 'pack';
-          _pack.text = _byPack && last.packSize > 1 ? '${last.packSize}' : '';
+          _pack.text = _byPack && last.packSize > 0 && (_kilo || last.packSize > 1)
+              ? qtyNumber(last.packSize).replaceAll(',', '')
+              : '';
           _cost.text = _num(last.enteredCost);
           if (last.sellingPrice > 0) _price.text = _num(last.sellingPrice);
         } else if ((e.costPrice - last.costPrice).abs() > 0.00005) {
@@ -693,8 +707,8 @@ class _ItemSheetState extends State<_ItemSheet> {
     if (ok == true && mounted) setState(() => _unlocked = true);
   }
 
-  int get _q => int.tryParse(_qty.text) ?? 0;
-  int get _k => _byPack ? (int.tryParse(_pack.text) ?? 0) : 1;
+  double get _q => parseQty(_qty.text) ?? 0;
+  double get _k => _byPack ? (parseQty(_pack.text) ?? 0) : 1;
   double get _c => double.tryParse(_cost.text) ?? 0;
   double get _p => double.tryParse(_price.text) ?? 0;
 
@@ -704,15 +718,34 @@ class _ItemSheetState extends State<_ItemSheet> {
 
   String? _validate() {
     if (_q <= 0) {
-      return _byPack ? 'Enter the number of packs.' : 'Enter a quantity greater than zero.';
+      return _byPack
+          ? 'Enter the number of ${_packWord}s.'
+          : (_kilo ? 'Enter the weight in kilos.' : 'Enter a quantity greater than zero.');
     }
     if (_q > _maxQty) return 'The quantity can be at most 999,999.';
-    if (_byPack && _k < 2) return 'Enter how many pieces are in one pack (2 or more).';
-    if (_byPack && _k > _maxPack) return 'A pack can hold at most 100,000 pieces.';
-    if (_c <= 0) return _byPack ? 'Enter the cost of one pack.' : 'Enter the cost of one piece.';
-    if (_p <= 0) return 'Enter the selling price per piece.';
+    if (_byPack) {
+      if (_q != _q.truncateToDouble()) return 'Enter whole ${_packWord}s (1, 2, 3...).';
+      if (_kilo) {
+        if (_k <= 0) return 'Enter how many kilos are in one sack.';
+        final p = qtyProblem(_k, widget.unit);
+        if (p != null) return p;
+      } else {
+        if (_k < 2) return 'Enter how many pieces are in one pack (2 or more).';
+        if (_k > _maxPack) return 'A pack can hold at most 100,000 pieces.';
+      }
+    } else {
+      final p = qtyProblem(_q, widget.unit);
+      if (p != null) return p;
+    }
+    final total = _q * _k;
+    if (_kilo && ((total * 1000).round() - total * 1000).abs() > 1e-6) {
+      return 'The total weight must be to the gram (3 decimals).';
+    }
+    if (total > _maxQty) return 'The total can be at most 999,999.';
+    if (_c <= 0) return _byPack ? 'Enter the cost of one $_packWord.' : 'Enter the cost of one $_per.';
+    if (_p <= 0) return 'Enter the selling price per $_per.';
     if (_c > _maxMoney || _p > _maxMoney) return 'Prices can be at most ₱9,999,999.99.';
-    if (_unit < 0.0001) return 'The cost per piece is too small. Check the pieces in 1 pack.';
+    if (_unit < 0.0001) return 'The cost per $_per is too small. Check the ${_kilo ? 'kilos' : 'pieces'} in 1 $_packWord.';
     return null;
   }
 
@@ -729,8 +762,8 @@ class _ItemSheetState extends State<_ItemSheet> {
         context: context,
         builder: (ctx) => AlertDialog(
           title: const Text('Price not above cost'),
-          content: Text('The selling price per piece (₱${formatMoney(_p)}) is not higher '
-              'than the cost per piece (${_cost4(_unit)}). Add it anyway?'),
+          content: Text('The selling price per $_per (₱${formatMoney(_p)}) is not higher '
+              'than the cost per $_per (${_cost4(_unit)}). Add it anyway?'),
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
             FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Add anyway')),
@@ -800,27 +833,30 @@ class _ItemSheetState extends State<_ItemSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final pieces = _q * _k;
+    final pieces = ((_q * _k) * 1000).roundToDouble() / 1000;
     final lineCost =
         ((_byPack ? _q * _c : pieces * _c) * 100).roundToDouble() / 100;
-    final profit = pieces * _p - lineCost;
+    final profit = (pieces * _p * 100).roundToDouble() / 100 - lineCost;
     final margin = _p > 0 ? (_p - _unit) / _p * 100 : 0.0;
     final showPreview =
-        _q > 0 && _c > 0 && _p > 0 && (!_byPack || _k >= 2);
+        _q > 0 && _c > 0 && _p > 0 && (!_byPack || (_kilo ? _k > 0 : _k >= 2));
     final last = _last;
 
     final money = [
       FilteringTextInputFormatter.allow(RegExp(r'^\d{0,7}(\.\d{0,2})?')),
     ];
+    // whole packs / pieces, or a weight to the gram when loose kilos
     final digits = [
-      FilteringTextInputFormatter.digitsOnly,
-      LengthLimitingTextInputFormatter(6),
+      (_kilo && !_byPack)
+          ? FilteringTextInputFormatter.allow(RegExp(r'^\d{0,6}(\.\d{0,3})?'))
+          : FilteringTextInputFormatter.digitsOnly,
+      LengthLimitingTextInputFormatter(10),
     ];
 
     final String lockText;
     if (last == null) {
       lockText = 'First delivery of this item from this supplier: '
-          'enter its cost (per piece, or per pack / box).';
+          'enter its cost (${_kilo ? 'per kilo, or per sack' : 'per piece, or per pack / box'}).';
     } else if (_locked) {
       lockText = 'Cost is locked at ${_lastText(last)}: '
           'what this supplier charged (${last.batchNo}).';
@@ -865,9 +901,9 @@ class _ItemSheetState extends State<_ItemSheet> {
           ),
           const SizedBox(height: 14),
           SegmentedButton<bool>(
-            segments: const [
-              ButtonSegment(value: false, label: Text('Per piece')),
-              ButtonSegment(value: true, label: Text('Per pack / box')),
+            segments: [
+              ButtonSegment(value: false, label: Text(_kilo ? 'Per kilo' : 'Per piece')),
+              ButtonSegment(value: true, label: Text(_kilo ? 'Per sack' : 'Per pack / box')),
             ],
             selected: {_byPack},
             onSelectionChanged:
@@ -876,25 +912,29 @@ class _ItemSheetState extends State<_ItemSheet> {
           const SizedBox(height: 14),
           TextField(
             controller: _qty,
-            keyboardType: TextInputType.number,
+            keyboardType: TextInputType.numberWithOptions(decimal: _kilo && !_byPack),
             inputFormatters: digits,
             onChanged: (_) => setState(() {}),
             decoration: InputDecoration(
-                labelText: _byPack ? 'Quantity (packs)' : 'Quantity (pieces)'),
+                labelText: _byPack
+                    ? 'Quantity (${_packWord}s)'
+                    : (_kilo ? 'Weight (kg)' : 'Quantity (pieces)')),
           ),
           if (_byPack) ...[
             const SizedBox(height: 12),
             TextField(
               controller: _pack,
               readOnly: _locked,
-              keyboardType: TextInputType.number,
+              keyboardType: TextInputType.numberWithOptions(decimal: _kilo),
               inputFormatters: [
-                FilteringTextInputFormatter.digitsOnly,
-                LengthLimitingTextInputFormatter(6),
+                _kilo
+                    ? FilteringTextInputFormatter.allow(RegExp(r'^\d{0,6}(\.\d{0,3})?'))
+                    : FilteringTextInputFormatter.digitsOnly,
+                LengthLimitingTextInputFormatter(10),
               ],
               onChanged: (_) => setState(() {}),
               decoration: InputDecoration(
-                labelText: 'Pieces in 1 pack',
+                labelText: _kilo ? 'Kilos in 1 sack' : 'Pieces in 1 pack',
                 suffixIcon: _locked ? const Icon(Icons.lock_outline, size: 18) : null,
               ),
             ),
@@ -907,7 +947,7 @@ class _ItemSheetState extends State<_ItemSheet> {
             inputFormatters: money,
             onChanged: (_) => setState(() {}),
             decoration: InputDecoration(
-              labelText: _byPack ? 'Cost price (per pack)' : 'Cost price (per piece)',
+              labelText: _byPack ? 'Cost price (per $_packWord)' : 'Cost price (per $_per)',
               prefixText: '₱ ',
               suffixIcon: _locked ? const Icon(Icons.lock_outline, size: 18) : null,
             ),
@@ -918,8 +958,8 @@ class _ItemSheetState extends State<_ItemSheet> {
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
             inputFormatters: money,
             onChanged: (_) => setState(() {}),
-            decoration: const InputDecoration(
-              labelText: 'Selling price per piece (VAT included)',
+            decoration: InputDecoration(
+              labelText: 'Selling price per $_per (VAT included)',
               prefixText: '₱ ',
             ),
           ),
@@ -932,9 +972,11 @@ class _ItemSheetState extends State<_ItemSheet> {
                 borderRadius: BorderRadius.circular(12),
               ),
               child: Column(children: [
-                _previewRow('Pieces into stock',
-                    _byPack ? '$_q × $_k = $pieces' : '$pieces'),
-                if (_byPack) _previewRow('Each piece costs', _cost4(_unit)),
+                _previewRow(_kilo ? 'Kilos into stock' : 'Pieces into stock',
+                    _byPack
+                        ? '${qtyNumber(_q)} × ${qtyNumber(_k)} = ${formatQty(pieces, widget.unit)}'
+                        : formatQty(pieces, widget.unit)),
+                if (_byPack) _previewRow('Each $_per costs', _cost4(_unit)),
                 _previewRow('Line cost', '₱${formatMoney(lineCost)}'),
                 _previewRow('Expected profit',
                     '₱${formatMoney(profit)}  (${margin.toStringAsFixed(1)}% margin)'),

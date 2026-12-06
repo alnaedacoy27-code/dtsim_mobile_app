@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
+import '../services/units.dart';
 import '../models/inventory_models.dart';
 import '../services/api_service.dart';
 import '../services/session_guard.dart';
@@ -439,14 +440,14 @@ class _ProductsScreenState extends State<ProductsScreen> {
           style: const TextStyle(fontWeight: FontWeight.w700),
         ),
         subtitle: Text(
-          '${p.categoryName}  ·  ${p.barcode}\n${formatMoney(p.sellingPrice)}',
+          '${p.categoryName}  ·  ${p.barcode}\n${formatMoney(p.sellingPrice)}${p.isKilo ? ' per kg' : ''}',
         ),
         isThreeLine: true,
         trailing: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           crossAxisAlignment: CrossAxisAlignment.end,
           children: [
-            Text('${p.qtyOnHand}',
+            Text(p.isKilo ? '${qtyNumber(p.qtyOnHand)} kg' : qtyNumber(p.qtyOnHand),
                 style: const TextStyle(
                     fontSize: 18,
                     fontWeight: FontWeight.w800,

@@ -3,6 +3,9 @@ import '../models/inventory_models.dart';
 import '../services/api_service.dart';
 import '../services/session_guard.dart';
 import '../services/live_sync.dart' show productsChanged;
+import '../services/local_store.dart';
+import '../services/units.dart';
+import 'mark_damaged_sheet.dart';
 import 'product_form_screen.dart';
 import 'products_screen.dart' show formatMoney;
 
@@ -88,6 +91,18 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
     _load();
   }
 
+  /// Supplier Returns permission (the same switch as on the desktop).
+  bool get _canMarkDamaged => LocalStore.permissions['supplier_returns'] == true;
+
+  Future<void> _markDamaged() async {
+    final done = await showMarkDamagedSheet(context, _product);
+    if (done != true || !mounted) return;
+    productsChanged.value++;
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('Taken out of stock. Make the refund request letter on the desktop (Supplier Returns).')));
+    _load(showSpinner: false);
+  }
+
   Color get _statusColor {
     switch (_product.status) {
       case 'out':
@@ -151,30 +166,43 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
-                        Text('${p.qtyOnHand}',
+                        Text(qtyNumber(p.qtyOnHand),
                             style: TextStyle(
                                 fontSize: 38,
                                 fontWeight: FontWeight.w800,
                                 color: _statusColor)),
                         const SizedBox(width: 8),
-                        Padding(
+                        Flexible(
+                          child: Padding(
                           padding: const EdgeInsets.only(bottom: 8),
-                          child: Text('on hand · $_statusLabel',
+                          child: Text('${p.isKilo ? 'kg ' : ''}on hand · $_statusLabel',
                               style: TextStyle(
                                   color: _statusColor,
                                   fontWeight: FontWeight.w600)),
+                        ),
                         ),
                       ],
                     ),
                     const Divider(height: 28),
                     _row('Category', p.categoryName),
                     _row('Barcode', p.barcode),
-                    _row('Selling price', formatMoney(p.sellingPrice)),
-                    _row('Low stock alert at', '${p.lowStockThreshold}'),
+                    _row('Sold', p.isKilo ? 'Per kilo' : 'Per piece'),
+                    _row('Selling price', formatMoney(p.sellingPrice) + (p.isKilo ? ' per kg' : '')),
+                    _row('Low stock alert at', formatQty(p.lowStockThreshold, p.unit)),
                   ],
                 ),
               ),
             ),
+            if (_canMarkDamaged && p.qtyOnHand > 0) ...[
+              const SizedBox(height: 12),
+              OutlinedButton.icon(
+                onPressed: _markDamaged,
+                icon: const Icon(Icons.report_problem_outlined),
+                label: const Text('Mark damaged / rusted'),
+                style: OutlinedButton.styleFrom(
+                    minimumSize: const Size.fromHeight(48)),
+              ),
+            ],
             const SizedBox(height: 18),
             const Text('Stock movements',
                 style: TextStyle(
@@ -247,6 +275,14 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
         label = 'Loss';
         icon = Icons.report_gmailerrorred_outlined;
         break;
+      case 'damaged_out':
+        label = 'Damaged / rusted (to supplier)';
+        icon = Icons.report_problem_outlined;
+        break;
+      case 'returned_in':
+        label = 'Replaced by the supplier';
+        icon = Icons.assignment_return_outlined;
+        break;
       default:
         label = 'Adjustment';
         icon = Icons.tune;
@@ -270,10 +306,10 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
           mainAxisAlignment: MainAxisAlignment.center,
           crossAxisAlignment: CrossAxisAlignment.end,
           children: [
-            Text('${positive ? '+' : ''}${m.qtyChange}',
+            Text('${positive ? '+' : ''}${qtyNumber(m.qtyChange)}',
                 style: TextStyle(
                     fontSize: 17, fontWeight: FontWeight.w800, color: color)),
-            Text('bal. ${m.balanceAfter}',
+            Text('bal. ${qtyNumber(m.balanceAfter)}',
                 style: const TextStyle(fontSize: 10, color: Color(0xFF8290A0))),
           ],
         ),

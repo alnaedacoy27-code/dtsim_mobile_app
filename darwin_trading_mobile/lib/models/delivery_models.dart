@@ -1,3 +1,5 @@
+import '../services/units.dart';
+
 double _d(dynamic v) => (v as num?)?.toDouble() ?? 0;
 int _i(dynamic v) => (v as num?)?.toInt() ?? 0;
 String _s(dynamic v) => (v ?? '').toString();
@@ -76,10 +78,10 @@ class DeliveryItem {
   final String measurement;
   final String barcode;
   final String category;
-  final int qty; // always in pieces
-  final double costPrice; // per piece
+  final double qty; // always in pieces, or kilos for an item sold per kilo
+  final double costPrice; // per piece / per kg
   final String costMode; // piece | pack
-  final int packSize;
+  final double packSize; // pieces (or kilos) in one pack
   final double enteredCost;
   final double sellingPrice;
   final double lineCost;
@@ -100,12 +102,17 @@ class DeliveryItem {
     required this.sellingPrice,
     required this.lineCost,
     required this.expectedProfit,
+    this.unit = unitPiece,
   });
+
+  /// 'piece' or 'kilo'.
+  final String unit;
+  bool get isKilo => isKiloUnit(unit);
 
   bool get byPack => costMode == 'pack';
 
-  /// What the user typed as the quantity (packs when costing by pack).
-  int get enteredQty => byPack && packSize > 0 ? qty ~/ packSize : qty;
+  /// What the user typed as the quantity (whole packs when costing by pack).
+  double get enteredQty => byPack && packSize > 0 ? (qty / packSize).roundToDouble() : qty;
 
   String get title => measurement.isEmpty ? name : '$name · $measurement';
 
@@ -116,10 +123,11 @@ class DeliveryItem {
         measurement: _s(j['measurement']),
         barcode: _s(j['barcode']),
         category: _s(j['category']),
-        qty: _i(j['qty']),
+        qty: _d(j['qty']),
         costPrice: _d(j['costPrice']),
         costMode: _s(j['costMode']),
-        packSize: _i(j['packSize']),
+        packSize: _d(j['packSize']),
+        unit: normalizeUnit(j['unit']),
         enteredCost: _d(j['enteredCost']),
         sellingPrice: _d(j['sellingPrice']),
         lineCost: _d(j['lineCost']),
@@ -185,7 +193,7 @@ class BatchDetail {
 class LastPrice {
   final double costPrice; // per piece
   final String costMode;
-  final int packSize;
+  final double packSize;
   final double enteredCost;
   final double sellingPrice;
   final String batchNo;
@@ -196,7 +204,7 @@ class LastPrice {
   factory LastPrice.fromJson(Map<String, dynamic> j) => LastPrice(
         _d(j['costPrice']),
         _s(j['costMode']),
-        _i(j['packSize']),
+        _d(j['packSize']),
         _d(j['enteredCost']),
         _d(j['sellingPrice']),
         _s(j['batchNo']),

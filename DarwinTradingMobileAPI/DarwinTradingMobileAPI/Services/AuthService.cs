@@ -1,4 +1,4 @@
-﻿
+
 using MySqlConnector;
 using System.Data;
 
@@ -310,9 +310,10 @@ public class AuthService
         string Measurement,
         string Barcode,
         decimal SellingPrice,
-        int QtyOnHand,
-        int LowStockThreshold,
-        string Status);
+        decimal QtyOnHand,
+        decimal LowStockThreshold,
+        string Status,
+        string Unit);
 
     public record StockSummary(int Total, int Low, int Out);
 
@@ -324,8 +325,8 @@ public class AuthService
     public record MovementDto(
         long Id,
         string Type,
-        int QtyChange,
-        int BalanceAfter,
+        decimal QtyChange,
+        decimal BalanceAfter,
         string? ReferenceType,
         int? ReferenceId,
         string? User,
@@ -340,7 +341,7 @@ public class AuthService
     private const string ProductSelect = """
         SELECT p.id, p.category_id, c.name AS category_name, p.name,
                p.measurement, p.barcode, p.selling_price,
-               p.qty_on_hand, p.low_stock_threshold
+               p.qty_on_hand, p.low_stock_threshold, p.unit
         FROM products p
         JOIN categories c ON c.id = p.category_id
         """;
@@ -494,8 +495,8 @@ public class AuthService
                 movements.Add(new MovementDto(
                     Convert.ToInt64(reader["id"]),
                     reader["movement_type"].ToString()!,
-                    Convert.ToInt32(reader["qty_change"]),
-                    Convert.ToInt32(reader["balance_after"]),
+                    Convert.ToDecimal(reader["qty_change"]),
+                    Convert.ToDecimal(reader["balance_after"]),
                     NullableString(reader, "reference_type"),
                     NullableInt(reader, "reference_id"),
                     NullableString(reader, "username"),
@@ -540,8 +541,8 @@ public class AuthService
     // ---------------------------------------------------------------
     private static ProductDto ReadProduct(MySqlDataReader reader)
     {
-        int qty = Convert.ToInt32(reader["qty_on_hand"]);
-        int threshold = Convert.ToInt32(reader["low_stock_threshold"]);
+        decimal qty = Convert.ToDecimal(reader["qty_on_hand"]);
+        decimal threshold = Convert.ToDecimal(reader["low_stock_threshold"]);
 
         return new ProductDto(
             Convert.ToInt32(reader["id"]),
@@ -553,10 +554,11 @@ public class AuthService
             Convert.ToDecimal(reader["selling_price"]),
             qty,
             threshold,
-            StatusOf(qty, threshold));
+            StatusOf(qty, threshold),
+            Units.Normalize(reader["unit"]));
     }
 
-    private static string StatusOf(int qty, int threshold) =>
+    private static string StatusOf(decimal qty, decimal threshold) =>
         qty <= 0 ? "out" : qty <= threshold ? "low" : "in";
 
     private static string? NullableString(MySqlDataReader reader, string column)
@@ -618,9 +620,9 @@ public class AuthService
 
     public record DeliveryItemDto(
         int Id, int ProductId, string Name, string Measurement, string Barcode,
-        string Category, int Qty, int QtyRemaining, decimal CostPrice,
-        string CostMode, int PackSize, decimal EnteredCost, decimal SellingPrice,
-        decimal LineCost, decimal ExpectedProfit);
+        string Category, decimal Qty, decimal QtyRemaining, decimal CostPrice,
+        string CostMode, decimal PackSize, decimal EnteredCost, decimal SellingPrice,
+        decimal LineCost, decimal ExpectedProfit, string Unit);
 
     public record BatchDetailDto(
         int Id, string BatchNo, string Status, DateTime DeliveryDate, int SupplierId,
@@ -629,7 +631,7 @@ public class AuthService
         string? CreatedBy, string? SentBy, List<DeliveryItemDto> Items);
 
     public record LastPriceDto(
-        decimal CostPrice, string CostMode, int PackSize, decimal EnteredCost,
+        decimal CostPrice, string CostMode, decimal PackSize, decimal EnteredCost,
         decimal SellingPrice, string BatchNo, DateTime DeliveryDate, string CompanyName);
 
     public record BatchOutcome(BatchResult Result, int Id = 0, string BatchNo = "");
@@ -819,7 +821,7 @@ public class AuthService
 
         var items = new List<DeliveryItemDto>();
         using (var cmd = new MySqlCommand("""
-            SELECT i.id, i.product_id, p.name, p.measurement, p.barcode, c.name AS category,
+            SELECT i.id, i.product_id, p.name, p.measurement, p.barcode, p.unit, c.name AS category,
                    i.qty, i.qty_remaining, i.cost_price, i.cost_mode, i.pack_size,
                    i.entered_cost, i.selling_price, i.line_cost, i.expected_profit
             FROM delivery_items i
@@ -840,15 +842,16 @@ public class AuthService
                     r["measurement"].ToString()!,
                     r["barcode"].ToString()!,
                     r["category"].ToString()!,
-                    Convert.ToInt32(r["qty"]),
-                    Convert.ToInt32(r["qty_remaining"]),
+                    Convert.ToDecimal(r["qty"]),
+                    Convert.ToDecimal(r["qty_remaining"]),
                     Convert.ToDecimal(r["cost_price"]),
                     r["cost_mode"].ToString()!,
-                    Convert.ToInt32(r["pack_size"]),
+                    Convert.ToDecimal(r["pack_size"]),
                     Convert.ToDecimal(r["entered_cost"]),
                     Convert.ToDecimal(r["selling_price"]),
                     Convert.ToDecimal(r["line_cost"]),
-                    Convert.ToDecimal(r["expected_profit"])));
+                    Convert.ToDecimal(r["expected_profit"]),
+                    Units.Normalize(r["unit"])));
             }
         }
 
@@ -881,7 +884,7 @@ public class AuthService
         return new LastPriceDto(
             Convert.ToDecimal(r["cost_price"]),
             r["cost_mode"].ToString()!,
-            Convert.ToInt32(r["pack_size"]),
+            Convert.ToDecimal(r["pack_size"]),
             Convert.ToDecimal(r["entered_cost"]),
             Convert.ToDecimal(r["selling_price"]),
             r["batch_no"].ToString()!,
@@ -981,20 +984,39 @@ public class AuthService
     }
 
     // ---------------- lines ----------------
-    // costMode "piece": quantity is pieces, enteredCost is the cost of ONE piece.
-    // costMode "pack":  quantity is packs, packSize is pieces per pack, enteredCost is the cost of ONE pack.
+    // costMode "piece": quantity is pieces (or kilos, for an item sold per kilo), enteredCost is the cost of ONE piece / kilo.
+    // costMode "pack":  quantity is whole packs, packSize is the pieces (or kilos) in one pack, enteredCost is the cost of ONE pack.
+    // Same rules as the desktop DeliveryRepository.SaveItem.
     public BatchResult SaveDeliveryItem(
-        int batchId, int productId, int quantity, string costMode, int packSize,
+        int batchId, int productId, decimal quantity, string costMode, decimal packSize,
         decimal enteredCost, decimal price, bool costChangeConfirmed, int userId)
     {
         bool byPack = costMode == "pack";
-        if (!byPack) packSize = 1;
+        if (!byPack) packSize = 1m;
 
-        if (quantity <= 0 || enteredCost <= 0m || price <= 0m || (byPack && packSize < 2))
+        string unit;
+        using (var uc = OpenDb())
+        {
+            var u = Scal(uc, null, "SELECT unit FROM products WHERE id = @p", ("@p", productId));
+            if (u == null) return BatchResult.Invalid;
+            unit = Units.Normalize(u);
+        }
+        bool kilo = Units.IsKilo(unit);
+
+        if (enteredCost <= 0m || price <= 0m) return BatchResult.Invalid;
+        if (byPack)
+        {
+            // whole packs; a pack holds at least 2 pieces, or any weight for kilos (a 25 kg sack)
+            if (quantity <= 0m || quantity != Math.Truncate(quantity)) return BatchResult.Invalid;
+            if (Units.Problem(packSize, unit) != null || (!kilo && packSize < 2m)) return BatchResult.Invalid;
+        }
+        else if (Units.Problem(quantity, unit) != null)
+        {
             return BatchResult.Invalid;
-        if ((long)quantity * packSize > 2000000000L) return BatchResult.Invalid;
+        }
 
-        int pieces = quantity * packSize;
+        decimal pieces = quantity * packSize;
+        if (pieces != Units.Round(pieces, unit) || Units.Problem(pieces, unit) != null) return BatchResult.Invalid;
         decimal unitCost = byPack
             ? Math.Round(enteredCost / packSize, 4, MidpointRounding.AwayFromZero)
             : enteredCost;
@@ -1003,7 +1025,7 @@ public class AuthService
         decimal lineCost = Math.Round(
             byPack ? quantity * enteredCost : pieces * enteredCost,
             2, MidpointRounding.AwayFromZero);
-        decimal profit = pieces * price - lineCost;
+        decimal profit = Units.LineTotal(pieces, price) - lineCost;
         string modeText = byPack ? "pack" : "piece";
 
         LastPriceDto? last;
@@ -1076,7 +1098,7 @@ public class AuthService
             AuditDelivery(userId, "PRICE_CHANGE",
                 "Supplier price changed from " + last.CompanyName + " for product id " + productId +
                 ": " + last.CostPrice.ToString("0.####") + " to " + unitCost.ToString("0.####") +
-                " per piece (batch " + batchNo + ", mobile app)");
+                (kilo ? " per kg" : " per piece") + " (batch " + batchNo + ", mobile app)");
         }
 
         return BatchResult.Ok;
@@ -1112,7 +1134,8 @@ public class AuthService
     public BatchResult SendDeliveryBatch(int batchId, int userId)
     {
         string batchNo = "";
-        int lines = 0, units = 0;
+        int lines = 0;
+        decimal pieces = 0m, kilos = 0m;
         decimal totalCost = 0m, totalProfit = 0m;
 
         using (var c = OpenDb())
@@ -1126,10 +1149,10 @@ public class AuthService
                     return BatchExists(c, batchId) ? BatchResult.NotDraft : BatchResult.NotFound;
                 }
 
-                var items = new List<(int Id, int ProductId, int Qty, decimal Cost, decimal Price, decimal LineCost, decimal Profit)>();
+                var items = new List<(int Id, int ProductId, decimal Qty, decimal Cost, decimal Price, decimal LineCost, decimal Profit, string Unit)>();
                 using (var cmd = MakeCmd(c, tx,
-                    "SELECT id, product_id, qty, cost_price, selling_price, line_cost, expected_profit " +
-                    "FROM delivery_items WHERE delivery_id = @b",
+                    "SELECT i.id, i.product_id, i.qty, i.cost_price, i.selling_price, i.line_cost, i.expected_profit, p.unit " +
+                    "FROM delivery_items i INNER JOIN products p ON p.id = i.product_id WHERE i.delivery_id = @b",
                     new (string, object?)[] { ("@b", batchId) }))
                 using (var r = cmd.ExecuteReader())
                 {
@@ -1138,11 +1161,12 @@ public class AuthService
                         items.Add((
                             Convert.ToInt32(r["id"]),
                             Convert.ToInt32(r["product_id"]),
-                            Convert.ToInt32(r["qty"]),
+                            Convert.ToDecimal(r["qty"]),
                             Convert.ToDecimal(r["cost_price"]),
                             Convert.ToDecimal(r["selling_price"]),
                             Convert.ToDecimal(r["line_cost"]),
-                            Convert.ToDecimal(r["expected_profit"])));
+                            Convert.ToDecimal(r["expected_profit"]),
+                            Units.Normalize(r["unit"])));
                     }
                 }
 
@@ -1159,7 +1183,7 @@ public class AuthService
                         "selling_price = @s WHERE id = @p",
                         ("@q", it.Qty), ("@c", it.Cost), ("@s", it.Price), ("@p", it.ProductId));
 
-                    int balance = Convert.ToInt32(Scal(c, tx,
+                    decimal balance = Convert.ToDecimal(Scal(c, tx,
                         "SELECT qty_on_hand FROM products WHERE id = @p", ("@p", it.ProductId)));
 
                     Exec(c, tx, """
@@ -1174,7 +1198,7 @@ public class AuthService
                     Exec(c, tx, "UPDATE delivery_items SET qty_remaining = qty WHERE id = @i", ("@i", it.Id));
 
                     lines++;
-                    units += it.Qty;
+                    if (Units.IsKilo(it.Unit)) kilos += it.Qty; else pieces += it.Qty;
                     totalCost += it.LineCost;
                     totalProfit += it.Profit;
                 }
@@ -1196,7 +1220,9 @@ public class AuthService
 
         AuditDelivery(userId, "SEND",
             "Sent batch " + batchNo + " to inventory from the mobile app: " + lines + " items (" +
-            units + " pcs), total cost " + totalCost.ToString("N2") +
+            (kilos > 0m && pieces > 0m ? Units.Format(pieces, Units.Piece) + " + " + Units.Format(kilos, Units.Kilo)
+             : kilos > 0m ? Units.Format(kilos, Units.Kilo) : Units.Format(pieces, Units.Piece)) +
+            "), total cost " + totalCost.ToString("N2") +
             ", expected profit " + totalProfit.ToString("N2"));
         return BatchResult.Ok;
     }

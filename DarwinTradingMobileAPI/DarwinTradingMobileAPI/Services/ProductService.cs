@@ -1,4 +1,4 @@
-﻿using System.Text.RegularExpressions;
+using System.Text.RegularExpressions;
 using MySqlConnector;
 
 namespace DarwinTradingMobileAPI.Services;
@@ -12,6 +12,7 @@ public enum ProductResult
     DuplicateProduct,
     DuplicateCategory,
     BadCategory,
+    UnitLocked,
     Failed
 }
 
@@ -44,9 +45,10 @@ public class ProductService
     // ---------------------------------------------------------------
     public ProductOutcome CreateProduct(
         string? name, int categoryId, string? measurement,
-        string? barcode, int lowStockThreshold, int userId)
+        string? barcode, decimal lowStockThreshold, int userId, string? unit = null)
     {
-        var problem = Check(name, measurement, barcode, lowStockThreshold,
+        string u = Units.Normalize(unit);
+        var problem = Check(name, measurement, barcode, lowStockThreshold, u,
             out var n, out var m, out var b);
         if (problem != null) return new ProductOutcome(ProductResult.Invalid, 0, problem);
 
@@ -74,19 +76,21 @@ public class ProductService
             {
                 using var cmd = new MySqlCommand("""
                     INSERT INTO products
-                        (category_id, name, measurement, barcode, low_stock_threshold)
-                    VALUES (@c, @n, @m, @b, @t)
+                        (category_id, name, measurement, unit, barcode, low_stock_threshold)
+                    VALUES (@c, @n, @m, @u, @b, @t)
                     """, c);
                 cmd.Parameters.AddWithValue("@c", categoryId);
                 cmd.Parameters.AddWithValue("@n", n);
                 cmd.Parameters.AddWithValue("@m", m);
+                cmd.Parameters.AddWithValue("@u", u);
                 cmd.Parameters.AddWithValue("@b", code);
                 cmd.Parameters.AddWithValue("@t", lowStockThreshold);
                 cmd.ExecuteNonQuery();
                 int id = Convert.ToInt32(cmd.LastInsertedId);
 
                 Audit(userId, "ADD",
-                    "Added product " + Label(n, m) + " (barcode " + code + ", id " + id + ") from the mobile app");
+                    "Added product " + Label(n, m) + (Units.IsKilo(u) ? " (sold per kilo)" : "") +
+                    " (barcode " + code + ", id " + id + ") from the mobile app");
                 return new ProductOutcome(ProductResult.Ok, id);
             }
             catch (MySqlException ex) when (ex.Number == 1062)
@@ -113,20 +117,17 @@ public class ProductService
     // ---------------------------------------------------------------
     // Edit (name, category, measurement, barcode, low-stock threshold)
     // ---------------------------------------------------------------
+    /// <summary>unit = null keeps the current one (an older phone app sends none).</summary>
     public ProductOutcome UpdateProduct(
         int id, string? name, int categoryId, string? measurement,
-        string? barcode, int lowStockThreshold, int userId)
+        string? barcode, decimal lowStockThreshold, int userId, string? unit = null)
     {
-        var problem = Check(name, measurement, barcode, lowStockThreshold,
-            out var n, out var m, out var b);
-        if (problem != null) return new ProductOutcome(ProductResult.Invalid, 0, problem);
-
         using var c = new MySqlConnection(_connectionString);
         c.Open();
 
-        string oldName, oldMeasurement, oldBarcode;
+        string oldName, oldMeasurement, oldBarcode, oldUnit;
         using (var cmd = new MySqlCommand(
-            "SELECT name, measurement, barcode FROM products WHERE id = @id", c))
+            "SELECT name, measurement, barcode, unit FROM products WHERE id = @id", c))
         {
             cmd.Parameters.AddWithValue("@id", id);
             using var r = cmd.ExecuteReader();
@@ -134,7 +135,23 @@ public class ProductService
             oldName = r["name"].ToString()!;
             oldMeasurement = r["measurement"].ToString()!;
             oldBarcode = r["barcode"].ToString()!;
+            oldUnit = Units.Normalize(r["unit"]);
         }
+
+        string u = string.IsNullOrWhiteSpace(unit) ? oldUnit : Units.Normalize(unit);
+        var problem = Check(name, measurement, barcode, lowStockThreshold, u,
+            out var n, out var m, out var b);
+        if (problem != null) return new ProductOutcome(ProductResult.Invalid, 0, problem);
+
+        // 10 pieces must never become 10 kg: the unit only changes while nothing was recorded for the item
+        if (u != oldUnit && Exists(c, """
+                SELECT 1 FROM products WHERE id = @id AND (qty_on_hand <> 0
+                    OR EXISTS (SELECT 1 FROM delivery_items WHERE product_id = @id)
+                    OR EXISTS (SELECT 1 FROM sale_items WHERE product_id = @id)
+                    OR EXISTS (SELECT 1 FROM supplier_returns WHERE product_id = @id))
+                """, ("@id", id)))
+            return new ProductOutcome(ProductResult.UnitLocked, 0,
+                "This item already has stock, deliveries or sales, so it cannot change between per piece and per kilo.");
 
         // no barcode sent = keep the one it has
         string code = b ?? oldBarcode;
@@ -157,13 +174,14 @@ public class ProductService
         {
             using var cmd = new MySqlCommand("""
                 UPDATE products
-                SET category_id = @c, name = @n, measurement = @m,
+                SET category_id = @c, name = @n, measurement = @m, unit = @u,
                     barcode = @b, low_stock_threshold = @t
                 WHERE id = @id
                 """, c);
             cmd.Parameters.AddWithValue("@c", categoryId);
             cmd.Parameters.AddWithValue("@n", n);
             cmd.Parameters.AddWithValue("@m", m);
+            cmd.Parameters.AddWithValue("@u", u);
             cmd.Parameters.AddWithValue("@b", code);
             cmd.Parameters.AddWithValue("@t", lowStockThreshold);
             cmd.Parameters.AddWithValue("@id", id);
@@ -185,6 +203,7 @@ public class ProductService
             "Edited product " + Label(oldName, oldMeasurement) + " (id " + id + ")" +
             (Label(oldName, oldMeasurement) != Label(n, m) ? " → " + Label(n, m) : "") +
             (oldBarcode != code ? ", barcode " + oldBarcode + " → " + code : "") +
+            (oldUnit != u ? ", now sold " + (Units.IsKilo(u) ? "per kilo" : "per piece") : "") +
             " from the mobile app");
 
         return new ProductOutcome(ProductResult.Ok, id);
@@ -283,7 +302,7 @@ public class ProductService
         measurement.Length == 0 ? name : name + " " + measurement;
 
     private static string? Check(
-        string? name, string? measurement, string? barcode, int threshold,
+        string? name, string? measurement, string? barcode, decimal threshold, string unit,
         out string n, out string m, out string? b)
     {
         n = SpacesRx.Replace((name ?? "").Trim(), " ");
@@ -295,9 +314,7 @@ public class ProductService
         if (m.Length > 100) return "The measurement is too long (100 characters at most).";
         if (b != null && !BarcodeRx.IsMatch(b))
             return "The barcode may only contain letters, numbers and dashes (30 characters at most).";
-        if (threshold < 0 || threshold > 1_000_000)
-            return "The low-stock alert must be between 0 and 1,000,000.";
-        return null;
+        return Units.ThresholdProblem(threshold, unit);
     }
 
     // Same numbering as the desktop system: "2" + an 11-digit running number

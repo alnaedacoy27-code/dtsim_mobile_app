@@ -1,3 +1,5 @@
+import '../services/units.dart';
+
 class Product {
   final int id;
   final int categoryId;
@@ -6,8 +8,11 @@ class Product {
   final String measurement;
   final String barcode;
   final double sellingPrice;
-  final int qtyOnHand;
-  final int lowStockThreshold;
+  final double qtyOnHand;
+  final double lowStockThreshold;
+
+  /// 'piece' or 'kilo'.
+  final String unit;
 
   /// 'in', 'low' or 'out' (calculated by the API).
   final String status;
@@ -23,7 +28,10 @@ class Product {
     required this.qtyOnHand,
     required this.lowStockThreshold,
     required this.status,
+    this.unit = unitPiece,
   });
+
+  bool get isKilo => isKiloUnit(unit);
 
   factory Product.fromJson(Map<String, dynamic> json) => Product(
         id: (json['id'] as num).toInt(),
@@ -33,9 +41,10 @@ class Product {
         measurement: (json['measurement'] ?? '').toString(),
         barcode: (json['barcode'] ?? '').toString(),
         sellingPrice: (json['sellingPrice'] as num?)?.toDouble() ?? 0,
-        qtyOnHand: (json['qtyOnHand'] as num?)?.toInt() ?? 0,
-        lowStockThreshold: (json['lowStockThreshold'] as num?)?.toInt() ?? 0,
+        qtyOnHand: (json['qtyOnHand'] as num?)?.toDouble() ?? 0,
+        lowStockThreshold: (json['lowStockThreshold'] as num?)?.toDouble() ?? 0,
         status: (json['status'] ?? 'in').toString(),
+        unit: normalizeUnit(json['unit']),
       );
 }
 
@@ -88,10 +97,10 @@ class ProductCategory {
 class StockMovement {
   final int id;
 
-  /// 'delivery_in', 'sale_out', 'loss_out' or 'adjustment'.
+  /// 'delivery_in', 'sale_out', 'loss_out', 'adjustment', 'damaged_out' or 'returned_in'.
   final String type;
-  final int qtyChange;
-  final int balanceAfter;
+  final double qtyChange;
+  final double balanceAfter;
   final String? referenceType;
   final int? referenceId;
   final String? user;
@@ -111,8 +120,8 @@ class StockMovement {
   factory StockMovement.fromJson(Map<String, dynamic> json) => StockMovement(
         id: (json['id'] as num).toInt(),
         type: (json['type'] ?? '').toString(),
-        qtyChange: (json['qtyChange'] as num?)?.toInt() ?? 0,
-        balanceAfter: (json['balanceAfter'] as num?)?.toInt() ?? 0,
+        qtyChange: (json['qtyChange'] as num?)?.toDouble() ?? 0,
+        balanceAfter: (json['balanceAfter'] as num?)?.toDouble() ?? 0,
         referenceType: json['referenceType'] as String?,
         referenceId: (json['referenceId'] as num?)?.toInt(),
         user: json['user'] as String?,

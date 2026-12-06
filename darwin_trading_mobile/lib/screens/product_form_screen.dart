@@ -4,6 +4,7 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import '../models/inventory_models.dart';
 import '../services/api_service.dart';
 import '../services/session_guard.dart';
+import '../services/units.dart';
 import 'category_dialog.dart';
 
 /// Add a new product, or edit an existing one when [product] is given.
@@ -29,6 +30,7 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
   String? _categoryError;
   bool _autoBarcode = true;
   bool _saving = false;
+  String _unit = unitPiece;
 
   bool get _editing => widget.product != null;
 
@@ -40,7 +42,8 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
       _name.text = p.name;
       _measurement.text = p.measurement;
       _barcode.text = p.barcode;
-      _threshold.text = '${p.lowStockThreshold}';
+      _threshold.text = qtyNumber(p.lowStockThreshold).replaceAll(',', '');
+      _unit = p.unit;
       _categoryId = p.categoryId;
       _autoBarcode = false;
     }
@@ -120,7 +123,8 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
         'categoryId': _categoryId,
         'measurement': _measurement.text.trim(),
         'barcode': useAuto ? null : _barcode.text.trim(),
-        'lowStockThreshold': int.parse(_threshold.text),
+        'lowStockThreshold': parseQty(_threshold.text) ?? 0,
+        'unit': _unit,
       };
 
       final data = _editing
@@ -252,22 +256,52 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
               ),
             ],
             const SizedBox(height: 14),
-            TextFormField(
-              controller: _threshold,
-              keyboardType: TextInputType.number,
-              inputFormatters: [
-                FilteringTextInputFormatter.digitsOnly,
-                LengthLimitingTextInputFormatter(7),
+            const Text('Sold', style: TextStyle(fontSize: 12, color: Color(0xFF69788A))),
+            const SizedBox(height: 6),
+            SegmentedButton<String>(
+              segments: const [
+                ButtonSegment(value: unitPiece, label: Text('Per piece')),
+                ButtonSegment(value: unitKilo, label: Text('Per kilo')),
               ],
-              decoration: const InputDecoration(
-                labelText: 'Low stock alert at (pieces)',
+              selected: {_unit},
+              onSelectionChanged: _saving
+                  ? null
+                  : (sel) => setState(() {
+                        _unit = sel.first;
+                        // a whole-number alert stays valid; drop the decimals going back to pieces
+                        if (_unit == unitPiece) {
+                          final v = parseQty(_threshold.text);
+                          if (v != null) _threshold.text = v.truncate().toString();
+                        }
+                      }),
+            ),
+            if (_editing)
+              const Padding(
+                padding: EdgeInsets.only(top: 4),
+                child: Text('Can only change while the item has no stock, deliveries or sales.',
+                    style: TextStyle(fontSize: 11, color: Color(0xFF8290A0))),
+              ),
+            const SizedBox(height: 14),
+            TextFormField(
+              key: ValueKey('threshold-$_unit'),
+              controller: _threshold,
+              keyboardType: TextInputType.numberWithOptions(decimal: _unit == unitKilo),
+              inputFormatters: [
+                _unit == unitKilo
+                    ? FilteringTextInputFormatter.allow(RegExp(r'^\d{0,7}(\.\d{0,3})?'))
+                    : FilteringTextInputFormatter.digitsOnly,
+                LengthLimitingTextInputFormatter(11),
+              ],
+              decoration: InputDecoration(
+                labelText: _unit == unitKilo ? 'Low stock alert at (kg)' : 'Low stock alert at (pieces)',
                 helperText: 'You are warned when the stock reaches this number.',
-                prefixIcon: Icon(Icons.warning_amber_rounded),
+                prefixIcon: const Icon(Icons.warning_amber_rounded),
               ),
               validator: (v) {
                 if (v == null || v.isEmpty) return 'Enter a number (0 for no alert).';
-                final n = int.tryParse(v);
+                final n = parseQty(v);
                 if (n == null || n < 0 || n > 1000000) return 'Enter a number from 0 to 1,000,000.';
+                if (n > 0) return qtyProblem(n, _unit);
                 return null;
               },
             ),

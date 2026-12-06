@@ -1,4 +1,4 @@
-﻿using DarwinTradingMobileAPI.Services;
+using DarwinTradingMobileAPI.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using System.Security.Claims;
@@ -27,9 +27,11 @@ public class DeliveriesController : ControllerBase
     public class ItemRequest
     {
         public int ProductId { get; set; }
-        public int Quantity { get; set; }
+        /// <summary>Pieces, kilos (up to 3 decimals) or whole packs.</summary>
+        public decimal Quantity { get; set; }
         public string CostMode { get; set; } = "piece";   // "piece" or "pack"
-        public int PackSize { get; set; } = 1;
+        /// <summary>Pieces in one pack, or kilos in one sack / bag.</summary>
+        public decimal PackSize { get; set; } = 1;
         public decimal EnteredCost { get; set; }
         public decimal Price { get; set; }
         public bool CostChangeConfirmed { get; set; }
