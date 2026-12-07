@@ -59,12 +59,35 @@ public class SessionService
             cmd.Parameters.AddWithValue("@d", Trim(deviceName, 100) ?? "Mobile App");
             cmd.Parameters.AddWithValue("@ip", (object?)Trim(ip, 45) ?? DBNull.Value);
             cmd.ExecuteNonQuery();
+            EndOtherPhones(c, cmd.LastInsertedId, userId, username);
             return sid;
         }
         catch
         {
             return null; // monitoring must never block a login
         }
+    }
+
+    // One account may be on one computer AND one phone. The newest phone wins: older phone
+    // sessions of this account end; the desktop's sessions (no "mobile-" in front) are left alone.
+    // A sleeping phone ("Connection lost") is ended too, or it would come back when it wakes up;
+    // its log-out time stays as it was, so the duty records stay right.
+    private void EndOtherPhones(MySqlConnection c, long newId, int userId, string username)
+    {
+        try
+        {
+            int ended = Run(c, """
+                UPDATE user_sessions
+                SET logout_at = COALESCE(logout_at, IF(last_seen >= DATE_SUB(NOW(), INTERVAL 30 SECOND), NOW(), last_seen)),
+                    is_active = 0, end_reason = 'other_login|another phone'
+                WHERE user_id = @u AND id < @id AND session_id LIKE 'mobile-%'
+                  AND (is_active = 1
+                       OR (end_reason = 'Connection lost' AND login_at >= DATE_SUB(NOW(), INTERVAL 1 DAY)))
+                """, ("@u", userId), ("@id", newId));
+            if (ended > 0)
+                Audit(userId, username, "LOGOUT", $"'{username}' was logged off the previous phone: the account logged in on a phone again");
+        }
+        catch { }
     }
 
     // ---------------------------------------------------------------
