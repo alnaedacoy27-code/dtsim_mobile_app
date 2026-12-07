@@ -2,8 +2,26 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
 using System.Text;
 using DarwinTradingMobileAPI.Services;
+using Microsoft.Extensions.Hosting.WindowsServices;
 
-var builder = WebApplication.CreateBuilder(args);
+// Windows starts a service in System32, so a service must be told where its files are.
+var builder = WebApplication.CreateBuilder(new WebApplicationOptions
+{
+    Args = args,
+    ContentRootPath = WindowsServiceHelpers.IsWindowsService() ? AppContext.BaseDirectory : null
+});
+
+// Lets the server start by itself with Windows (see MobileServerSetup).
+builder.Services.AddWindowsService(options => options.ServiceName = "DarwinMobileServer");
+
+// The installed server keeps its database login, sign-in key and port here.
+// Visual Studio and "dotnet run" keep using the user secrets.
+if (!builder.Environment.IsDevelopment())
+{
+    builder.Configuration.AddJsonFile(
+        Path.Combine(AppContext.BaseDirectory, "appsettings.Local.json"),
+        optional: true);
+}
 
 builder.Services.AddControllers();
 builder.Services.AddScoped<AuthService>();
