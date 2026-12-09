@@ -25,9 +25,12 @@ public class UnlockRulesTests
     [Fact]
     public void CanResend_AfterTwoMinutes()
     {
-        Assert.True(UnlockRules.CanResend(null));
-        Assert.False(UnlockRules.CanResend(119));
-        Assert.True(UnlockRules.CanResend(120));
+        Assert.True(UnlockRules.CanResend(null, null, "email"));
+        Assert.False(UnlockRules.CanResend(119, "sms", "sms"));
+        Assert.True(UnlockRules.CanResend(120, "sms", "sms"));
+        // no load on the modem: email can be tried right after a text, and the other way round
+        Assert.True(UnlockRules.CanResend(10, "sms", "email"));
+        Assert.True(UnlockRules.CanResend(10, "email", "sms"));
     }
 
     [Fact]

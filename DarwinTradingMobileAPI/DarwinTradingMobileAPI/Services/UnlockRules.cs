@@ -24,9 +24,12 @@ public static class UnlockRules
     public const string NoEmailMessage = "There is no email address on this account. Ask the Superadmin or an administrator to unlock it.";
     public const string NoMobileMessage = "There is no mobile number on this account. Ask the Superadmin or an administrator to unlock it.";
     public const string SentEmailMessage = "An unlock code was sent to your email.";
-    public const string SentSmsMessage = "An unlock code was sent by text to your number.";
+    public const string SentSmsMessage = "An unlock code was sent by text to your number. It goes out from the laptop with the SMS modem; if it does not arrive, try Email me.";
     public const string NotWaitingMessage = "This account is not waiting. Log in with your password.";
-    public const string TooSoonMessage = "A code was sent less than 2 minutes ago. Wait a little, then ask again.";
+    public const string TooSoonMessage = "A code was sent this way less than 2 minutes ago. Wait a little, or try the other way (text or email).";
+    public const string EmailNotSetUpMessage = "Email is not set up in this system yet. Try Text me, or ask the Superadmin or an administrator.";
+    public const string EmailFailedMessage = "The email could not be sent. Try Text me, or ask the Superadmin or an administrator.";
+    public const string TextFailedMessage = "The text could not be sent. Try Email me, or ask the Superadmin or an administrator.";
     public const string WrongCodeMessage = "That code is not right or has expired.";
     public const string UnlockedMessage = "Your account is unlocked. Log in again.";
     public const string EmailSubject = "DTSIMS2 unlock code";
@@ -49,9 +52,14 @@ public static class UnlockRules
 
     public static bool IsWellFormed(string? code) => Regex.IsMatch((code ?? "").Trim(), "^[0-9]{6}$");
 
-    /// <summary>Can a new code be sent? Null when none was sent.</summary>
-    public static bool CanResend(long? secondsSinceLastSent) =>
-        !secondsSinceLastSent.HasValue || secondsSinceLastSent.Value >= ResendSeconds;
+    /// <summary>
+    /// Can a new code be sent by <paramref name="channel"/>? The 2-minute wait only applies to the same way of
+    /// sending: when a text does not come (no load on the modem), email can be tried at once. Null when none was sent.
+    /// </summary>
+    public static bool CanResend(long? secondsSinceLastSent, string? lastChannel, string channel) =>
+        !secondsSinceLastSent.HasValue
+        || !string.Equals(lastChannel ?? "", channel, StringComparison.Ordinal)
+        || secondsSinceLastSent.Value >= ResendSeconds;
 
     /// <summary>Is the saved code still worth checking (not expired, tries left)?</summary>
     public static bool CodeUsable(long secondsLeft, int tries) => secondsLeft > 0 && tries < MaxTries;

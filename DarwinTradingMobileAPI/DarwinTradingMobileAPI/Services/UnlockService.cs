@@ -23,6 +23,8 @@ public class UnlockService
 
     public record UnlockResult(bool Ok, string Message);
 
+    private const string NotSetUp = "the shop's email is not set up (Utilities > Devices > Email on the desktop)";
+
     public UnlockResult RequestCode(string? username, string? channel)
     {
         var ch = UnlockRules.NormalizeChannel(channel);
@@ -35,12 +37,12 @@ public class UnlockService
             c.Open();
 
             int userId;
-            string realName, target;
+            string realName, target, lastChannel;
             long? since;
             using (var cmd = new MySqlCommand("""
                 SELECT u.id, u.username, u.role, u.is_active, u.is_locked, u.contact_number, u.email,
                        COALESCE(u.locked_until > NOW(), 0) AS waiting,
-                       TIMESTAMPDIFF(SECOND, uc.sent_at, NOW()) AS since_sent
+                       TIMESTAMPDIFF(SECOND, uc.sent_at, NOW()) AS since_sent, uc.channel AS last_channel
                 FROM users u LEFT JOIN unlock_codes uc ON uc.user_id = u.id
                 WHERE u.username = @u
                 """, c))
@@ -61,18 +63,19 @@ public class UnlockService
                 var col = ch == UnlockRules.ChannelEmail ? "email" : "contact_number";
                 target = r[col] is DBNull ? "" : r[col].ToString()!.Trim();
                 since = r["since_sent"] is DBNull ? null : Convert.ToInt64(r["since_sent"]);
+                lastChannel = r["last_channel"] is DBNull ? "" : r["last_channel"].ToString()!;
             }
 
             if (target.Length == 0) return new(false, UnlockRules.MissingContactMessage(ch));
-            if (!UnlockRules.CanResend(since)) return new(false, UnlockRules.TooSoonMessage);
+            if (!UnlockRules.CanResend(since, lastChannel, ch)) return new(false, UnlockRules.TooSoonMessage);
 
             var code = UnlockRules.NewCode();
             Exec(c, $"""
-                INSERT INTO unlock_codes (user_id, code_hash, expires_at, tries, sent_at)
-                VALUES (@id, @h, DATE_ADD(NOW(), INTERVAL {UnlockRules.ValidSeconds} SECOND), 0, NOW())
+                INSERT INTO unlock_codes (user_id, code_hash, expires_at, tries, sent_at, channel)
+                VALUES (@id, @h, DATE_ADD(NOW(), INTERVAL {UnlockRules.ValidSeconds} SECOND), 0, NOW(), @ch)
                 ON DUPLICATE KEY UPDATE code_hash = VALUES(code_hash), expires_at = VALUES(expires_at),
-                                        tries = 0, sent_at = VALUES(sent_at)
-                """, ("@id", userId), ("@h", PasswordHasher.Hash(code)));
+                                        tries = 0, sent_at = VALUES(sent_at), channel = VALUES(channel)
+                """, ("@id", userId), ("@h", PasswordHasher.Hash(code)), ("@ch", ch));
 
             var text = UnlockRules.CodeText(code);
             if (ch == UnlockRules.ChannelEmail)
@@ -82,7 +85,7 @@ public class UnlockService
                 {
                     Audit(c, userId, realName, "UNLOCK_CODE_FAILED", "Could not email an unlock code: " + err);
                     Exec(c, "DELETE FROM unlock_codes WHERE user_id = @id", ("@id", userId));
-                    return new(false, "The email could not be sent. " + UnlockRules.AskAdminMessage);
+                    return new(false, err == NotSetUp ? UnlockRules.EmailNotSetUpMessage : UnlockRules.EmailFailedMessage);
                 }
             }
             else
@@ -176,7 +179,7 @@ public class UnlockService
 
         var host = Get("smtp_host");
         var from = Get("smtp_from");
-        if (host.Length == 0 || from.Length == 0) return "the shop's email is not set up";
+        if (host.Length == 0 || from.Length == 0) return NotSetUp;
         if (!int.TryParse(Get("smtp_port"), out var port) || port < 1 || port > 65535) port = 587;
 
         try
