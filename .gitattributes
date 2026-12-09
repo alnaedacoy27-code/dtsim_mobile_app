@@ -1,2 +1,13 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+
+# Windows line endings for everything Visual Studio and Windows tools open
+*.vb      text eol=crlf
+*.cs      text eol=crlf
+*.resx    text eol=crlf
+*.vbproj  text eol=crlf
+*.csproj  text eol=crlf
+*.slnx    text eol=crlf
+*.ps1     text eol=crlf
+*.cmd     text eol=crlf
+*.sh      text eol=lf

@@ -182,6 +182,7 @@ public class UnlockService
         if (host.Length == 0 || from.Length == 0) return NotSetUp;
         if (!int.TryParse(Get("smtp_port"), out var port) || port < 1 || port > 65535) port = 587;
 
+        var user = Get("smtp_user");
         try
         {
             using var msg = new MailMessage(from, to, subject, body);
@@ -193,7 +194,6 @@ public class UnlockService
                 DeliveryMethod = SmtpDeliveryMethod.Network
             };
 #pragma warning restore SYSLIB0014
-            var user = Get("smtp_user");
             if (user.Length > 0)
             {
                 client.UseDefaultCredentials = false;
@@ -204,7 +204,15 @@ public class UnlockService
         }
         catch (Exception ex)
         {
-            return ex.Message;
+            // "Failure sending mail." only means "see the inner error": keep every reason (never the password)
+            var parts = new List<string>();
+            for (var e = ex; e != null; e = e.InnerException)
+                if (!string.IsNullOrWhiteSpace(e.Message) && !parts.Contains(e.Message.Trim())) parts.Add(e.Message.Trim());
+            var why = string.Join(" > ", parts);
+            // Gmail answers "535 5.7.8 Username and Password not accepted" and closes the line; .NET only reports the closing
+            if (user.Length > 0 && (why.Contains("5.7.8") || why.Contains("net_io_connectionclosed")))
+                return "the mail server did not accept the sign-in name and app password (" + why + ")";
+            return why;
         }
     }
 
