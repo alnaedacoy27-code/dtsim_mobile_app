@@ -1,0 +1,42 @@
+# AGENTS.md — working on the mobile server and phone app
+
+Rules that are not obvious from the code. Keep this file short; update it when a rule changes.
+
+## Check before every commit
+
+- `.\verify.ps1` (server tests, `flutter analyze`, `flutter test`) must end with `VERIFY OK`.
+- Server tests: `DarwinTradingMobileAPI/DarwinTradingMobileAPI.Tests` (xUnit). Phone tests: `darwin_trading_mobile/test`.
+- Put new pure logic where it can be tested without a database (see `SessionGate`, `notifiersFor`).
+
+## The database belongs to the desktop app
+
+- The server shares MySQL with the desktop app (repo `DTSIMS2`). The desktop owns the schema:
+  `Modules/SchemaUpgrade.vb` and `Db.RequiredSchemaVersion`. Never change tables from here; add a
+  schema version on the desktop side first.
+- Tables without a database trigger must signal changes by hand, inside the same transaction:
+  `INSERT INTO change_log (module) VALUES ('<table>')` (see `SupplierReturnService.cs`).
+  Phones follow that feed through `GET api/Live/changes`.
+
+## Logic that must match the desktop (change both together)
+
+| Here | Desktop (`DTSIMS2`) |
+|---|---|
+| Delivery methods in `Services/AuthService.cs` | `Modules/DeliveryData.vb` |
+| `Services/SupplierReturnService.cs` | `Modules/SupplierReturnData.vb` |
+| `Services/PasswordHasher.cs` (verify only) | `Modules/PasswordHasher.vb` |
+| `Services/Units.cs` and `lib/services/units.dart` | the `Units` module in `Modules/InventoryData.vb` |
+| `Services/MobileAccess.cs` | `Modules/Permissions.vb` defaults |
+| Superadmin wait after wrong passwords in `AuthService.Login` | `AuthService.RecordSuperadminFailure` |
+
+## Server rules
+
+- Every phone controller inherits `Controllers/AppControllerBase`: the user's role and status are read
+  from the database on every request (`CurrentUserService`), never from the token.
+- When the session or the user cannot be checked, the request is refused (503 "try again"), never let through.
+- An endpoint open without signing in must say `[AllowAnonymous]` and why, in a comment.
+- Money is `decimal` on the server; the phone only displays it.
+- Never commit `appsettings.Local.json`, passwords, the sign-in (JWT) key or database dumps.
+
+## Plans
+
+Improvement plans live in `plans/`; follow `plans/README.md` (order, dependencies, STOP conditions).

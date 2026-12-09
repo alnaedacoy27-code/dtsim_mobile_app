@@ -15,7 +15,7 @@ Plan numbers match the findings in the audit. Plans 001, 007, 008, 009, 010, 011
 | 006 | Live updates from `change_log`; fix supplier refresh | P2 | S | (005 recommended) | DONE (end-to-end phone check pending) |
 | 014 | Trim the anonymous diagnostics endpoint; delete the template controller | P3 | S | — | DONE (curl and app Test-button check pending) |
 | 013 | Make "Mark damaged" safe to retry | P3 | S | DTSIMS2 plan 008 (schema v12) | TODO |
-| 015 | Remove the starter copy, refresh docs, add AGENTS.md | P3 | S | (after 005) | TODO |
+| 015 | Remove the starter copy, refresh docs, add AGENTS.md | P3 | S | (after 005) | DONE |
 
 Status values: TODO | IN PROGRESS | DONE | BLOCKED (with one-line reason) | REJECTED (with one-line rationale)
 
