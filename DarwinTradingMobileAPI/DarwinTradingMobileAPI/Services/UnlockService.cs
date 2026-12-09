@@ -185,7 +185,7 @@ public class UnlockService
         var user = Get("smtp_user");
         try
         {
-            using var msg = new MailMessage(from, to, subject, body);
+            using var msg = new MailMessage(new MailAddress(from, "DARWIN TRADING"), new MailAddress(to)) { Subject = subject, Body = body };
 #pragma warning disable SYSLIB0014 // SmtpClient is enough for one short email through the shop's own account
             using var client = new SmtpClient(host, port)
             {

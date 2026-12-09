@@ -32,11 +32,11 @@ public static class UnlockRules
     public const string TextFailedMessage = "The text could not be sent. Try Email me, or ask the Superadmin or an administrator.";
     public const string WrongCodeMessage = "That code is not right or has expired.";
     public const string UnlockedMessage = "Your account is unlocked. Log in again.";
-    public const string EmailSubject = "DTSIMS2 unlock code";
+    public const string EmailSubject = "DARWIN TRADING unlock code";
 
     /// <summary>The text sent by SMS or email. The code is never written anywhere else.</summary>
     public static string CodeText(string code) =>
-        "DTSIMS2: your unlock code is " + code + ". It expires in 10 minutes. If you did not ask for it, tell the owner.";
+        "Your DARWIN TRADING unlock code is " + code + ". It expires in 10 minutes. If you did not ask for it, tell the owner.";
 
     /// <summary>"sms", "email" or "" when it is neither.</summary>
     public static string NormalizeChannel(string? channel)
