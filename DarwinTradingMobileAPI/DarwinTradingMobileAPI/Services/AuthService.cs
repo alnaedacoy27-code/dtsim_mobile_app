@@ -24,9 +24,11 @@ public enum BatchResult
 public class AuthService
 {
     private readonly string _connectionString;
+    private readonly ILogger<AuthService> _logger;
 
-    public AuthService(IConfiguration configuration)
+    public AuthService(IConfiguration configuration, ILogger<AuthService> logger)
     {
+        _logger = logger;
         _connectionString =
             configuration.GetConnectionString("Dtsims2")
             ?? throw new InvalidOperationException(
@@ -104,33 +106,41 @@ public class AuthService
 
             reader.Close();
 
-            if (!isSuperadmin && tempLocked)
+            // Nothing about the account (waiting, locked, disabled) is said before the password is right,
+            // so nobody can find out which usernames exist or what state they are in.
+            if (tempLocked)
             {
+                WriteAudit(connection, userId, realUsername,
+                    "LOGIN_FAILED", "Sign-in tried during the wait after wrong passwords");
                 return new LoginResult
                 {
-                    Message = $"Too many failed attempts. Try again in about {Math.Max(1, minutesLeft)} minute(s)."
-                };
-            }
-
-            if (!isSuperadmin && isLocked)
-            {
-                return new LoginResult
-                {
-                    Message = "This account is locked. Ask an administrator to unlock it."
-                };
-            }
-
-            if (!isActive)
-            {
-                return new LoginResult
-                {
-                    Message = "This account is disabled."
+                    Message = "Invalid username or password."
                 };
             }
 
             if (!PasswordHasher.Verify(password, passwordHash))
             {
-                if (!isSuperadmin)
+                if (isSuperadmin)
+                {
+                    // Never locked out, but every wrong password makes the next try wait longer:
+                    // 3 wrong = 30 seconds, then 1, 2, 4 ... up to 15 minutes. The same rule as the desktop
+                    // (DTSIMS2 AuthService.RecordSuperadminFailure). MySQL runs SET left to right, so in
+                    // locked_until failed_attempts already holds the new count.
+                    using var update = new MySqlCommand("""
+                        UPDATE users SET
+                            failed_attempts = failed_attempts + 1,
+                            locked_until = IF(
+                                failed_attempts >= 3,
+                                DATE_ADD(NOW(), INTERVAL LEAST(900, 30 * POW(2, failed_attempts - 3)) SECOND),
+                                locked_until
+                            )
+                        WHERE id = @id
+                        """, connection);
+
+                    update.Parameters.AddWithValue("@id", userId);
+                    update.ExecuteNonQuery();
+                }
+                else
                 {
                     using var update = new MySqlCommand("""
                         UPDATE users SET
@@ -164,6 +174,23 @@ public class AuthService
                 };
             }
 
+            // The password is right: now the account's state may be told to its owner.
+            if (!isActive)
+            {
+                return new LoginResult
+                {
+                    Message = "This account is disabled."
+                };
+            }
+
+            if (!isSuperadmin && isLocked)
+            {
+                return new LoginResult
+                {
+                    Message = "This account is locked. Ask an administrator to unlock it."
+                };
+            }
+
             using (var update = new MySqlCommand("""
                 UPDATE users
                 SET failed_attempts = 0,
@@ -189,8 +216,9 @@ public class AuthService
                 Role = role
             };
         }
-        catch
+        catch (Exception ex)
         {
+            _logger.LogError(ex, "Login failed");
             return new LoginResult
             {
                 Message = "Unable to connect to the database."

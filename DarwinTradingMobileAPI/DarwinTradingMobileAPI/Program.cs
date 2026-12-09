@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
 using System.Text;
+using System.Threading.RateLimiting;
 using DarwinTradingMobileAPI.Services;
 using Microsoft.Extensions.Hosting.WindowsServices;
 
@@ -30,6 +31,28 @@ builder.Services.AddScoped<SupplierReturnService>();
 builder.Services.AddScoped<SupplierService>();
 builder.Services.AddSingleton<SessionService>();
 builder.Services.AddScoped<CurrentUserService>();
+
+// Sign-in: at most 10 tries a minute from one address, so nobody on the network can guess passwords
+// quickly or keep staff accounts locked by sending wrong ones.
+builder.Services.AddRateLimiter(o =>
+{
+    o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    o.AddPolicy("login", ctx => RateLimitPartition.GetFixedWindowLimiter(
+        ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = 10,
+            Window = TimeSpan.FromMinutes(1),
+            QueueLimit = 0
+        }));
+    o.OnRejected = async (context, token) =>
+    {
+        await context.HttpContext.Response.WriteAsJsonAsync(new
+        {
+            message = "Too many sign-in attempts. Wait a minute and try again."
+        }, token);
+    };
+});
 builder.Services.AddHostedService<DarwinTradingMobileAPI.MobileSessionCleaner>();
 builder.Services.AddOpenApi();
 builder.Services.AddSwaggerGen();
@@ -82,6 +105,7 @@ if (!app.Environment.IsDevelopment())
 }
 
 app.UseAuthentication();
+app.UseRateLimiter();
 
 // Every signed-in request: refresh "last seen", reject a session an administrator ended in the
 // desktop's User Monitoring, and load the user as they are NOW (a disabled, locked or removed user
