@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../services/api_service.dart';
+import '../services/tls_pin.dart';
 
 const _ink = Color(0xFF181C20);
 
@@ -48,9 +49,47 @@ class _ServerSettingsSheetState extends State<_ServerSettingsSheet> {
     super.dispose();
   }
 
+  /// Tests [url]. The first time, the server's certificate fingerprint is shown to compare with the
+  /// one Setup printed on the PC; on Trust it is saved and the test runs again.
+  Future<ConnectionTestResult> _testWithTrust(String url) async {
+    final result = await ApiService.testConnection(url);
+    final fp = result.fingerprint;
+    if (fp == null || !mounted) return result;
+
+    final trust = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Trust this server?'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Check that this matches the fingerprint shown on the PC:'),
+            const SizedBox(height: 12),
+            SelectableText(
+              groupFingerprint(fp),
+              style: const TextStyle(fontFamily: 'monospace', fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(height: 12),
+            const Text('If it is different, press Cancel and ask the owner.'),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Trust')),
+        ],
+      ),
+    );
+    if (trust != true) {
+      return const ConnectionTestResult(false, 'Not trusted. The phone will not use this server.');
+    }
+    await ApiService.trustServer(url, fp);
+    return ApiService.testConnection(url);
+  }
+
   Future<void> _test(SavedServer s) async {
     setState(() => _testing.add(s.url));
-    final result = await ApiService.testConnection(s.url);
+    final result = await _testWithTrust(s.url);
     if (!mounted) return;
     setState(() {
       _testing.remove(s.url);
@@ -76,7 +115,7 @@ class _ServerSettingsSheetState extends State<_ServerSettingsSheet> {
       _testingNew = true;
       _newResult = null;
     });
-    final result = await ApiService.testConnection(_url.text);
+    final result = await _testWithTrust(_url.text);
     if (!mounted) return;
     setState(() {
       _testingNew = false;

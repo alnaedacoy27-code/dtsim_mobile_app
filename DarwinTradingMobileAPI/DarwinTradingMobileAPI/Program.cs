@@ -99,10 +99,8 @@ if (app.Environment.IsDevelopment())
     app.UseSwaggerUI();
 }
 
-if (!app.Environment.IsDevelopment())
-{
-    app.UseHttpsRedirection();
-}
+// The installed server listens on HTTPS only (MobileServerSetup gives it its own certificate),
+// so there is nothing to redirect.
 
 app.UseAuthentication();
 app.UseRateLimiter();

@@ -69,6 +69,8 @@ try {
         if (Get-Service $name -ErrorAction SilentlyContinue) { & sc.exe delete $name | Out-Null }
         Get-NetFirewallRule -Name $name -ErrorAction SilentlyContinue | Remove-NetFirewallRule
         if (Test-Path $target) { Remove-Item $target -Recurse -Force }
+        # the HTTPS certificate (phones must trust a new one if the server is installed again)
+        Get-ChildItem Cert:\LocalMachine\My | Where-Object { $_.FriendlyName -eq $name } | Remove-Item -DeleteKey
         Write-Host 'Removed. The shop records were not touched.' -ForegroundColor Green
         return
     }
@@ -105,6 +107,33 @@ try {
         New-EventLog -LogName Application -Source 'DarwinTradingMobileAPI'
     }
 
+    # ---- HTTPS: the server's own certificate. Made once and kept on later updates, so the phones
+    #      that trusted its fingerprint keep working. Only the service may read its private key.
+    $cert = Get-ChildItem Cert:\LocalMachine\My | Where-Object { $_.FriendlyName -eq $name } | Select-Object -First 1
+    if (-not $cert) {
+        $cert = New-SelfSignedCertificate -DnsName 'darwin-mobile' -FriendlyName $name `
+            -CertStoreLocation Cert:\LocalMachine\My -KeyAlgorithm RSA -KeyLength 2048 -NotAfter (Get-Date).AddYears(10)
+    }
+    $keyFile = $null
+    try {
+        $rsa = [Security.Cryptography.X509Certificates.RSACertificateExtensions]::GetRSAPrivateKey($cert)
+        if ($rsa -is [Security.Cryptography.RSACng]) {
+            $keyFile = Join-Path $env:ProgramData ('Microsoft\Crypto\Keys\' + $rsa.Key.UniqueName)
+        } elseif ($cert.PrivateKey) {
+            $keyFile = Join-Path $env:ProgramData ('Microsoft\Crypto\RSA\MachineKeys\' + $cert.PrivateKey.CspKeyContainerInfo.UniqueKeyContainerName)
+        }
+    } catch { }
+    if (-not $keyFile -or -not (Test-Path $keyFile)) { throw 'Windows made the HTTPS certificate, but its private key could not be found.' }
+    & icacls.exe $keyFile /grant "NT SERVICE\${name}:R" | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "Windows could not let the service use the HTTPS certificate (code $LASTEXITCODE)." }
+    $sha = [Security.Cryptography.SHA256]::Create()
+    $fingerprint = (($sha.ComputeHash($cert.RawData) | ForEach-Object { $_.ToString('X2') }) -join '')
+    $kestrel = [ordered]@{
+        Certificates = @{
+            Default = [ordered]@{ Subject = 'darwin-mobile'; Store = 'My'; Location = 'LocalMachine'; AllowInvalid = $true }
+        }
+    }
+
     # ---- private settings: only Windows, administrators and the service can read them
     if ($db) {
         $cs = New-Object Data.Common.DbConnectionStringBuilder
@@ -113,19 +142,33 @@ try {
         $bytes = New-Object byte[] 48
         [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
         $json = [ordered]@{
-            Urls              = "http://0.0.0.0:$port"
+            Urls              = "https://0.0.0.0:$port"
+            Kestrel           = $kestrel
             ConnectionStrings = @{ Dtsims2 = $cs.ConnectionString }
             Jwt               = [ordered]@{
                 Key      = [Convert]::ToBase64String($bytes)
                 Issuer   = 'DarwinTradingMobileAPI'
                 Audience = 'DarwinTradingMobileApp'
             }
-        } | ConvertTo-Json
+        } | ConvertTo-Json -Depth 6
         New-Item -ItemType File $config -Force | Out-Null
     }
     & icacls.exe $config /inheritance:r /grant:r '*S-1-5-18:F' '*S-1-5-32-544:F' "NT SERVICE\${name}:R" | Out-Null
     if ($LASTEXITCODE -ne 0) { throw "Windows could not protect the settings file (code $LASTEXITCODE)." }
-    if ($db) { [IO.File]::WriteAllText($config, $json) }
+    if ($db) {
+        [IO.File]::WriteAllText($config, $json)
+    } else {
+        # an earlier install: switch it to HTTPS. The database login and the sign-in key stay as they are
+        # and are never shown (a broken file gives only a short message).
+        try {
+            $cfg = Get-Content $config -Raw | ConvertFrom-Json
+            $cfg | Add-Member -NotePropertyName Urls -NotePropertyValue "https://0.0.0.0:$port" -Force
+            $cfg | Add-Member -NotePropertyName Kestrel -NotePropertyValue $kestrel -Force
+            [IO.File]::WriteAllText($config, ($cfg | ConvertTo-Json -Depth 6))
+        } catch {
+            throw 'The saved server settings could not be read. Run Remove.cmd, then Setup.cmd again.'
+        }
+    }
 
     # ---- firewall: the shop network and Tailscale only
     Get-NetFirewallRule -Name $name -ErrorAction SilentlyContinue | Remove-NetFirewallRule
@@ -135,13 +178,21 @@ try {
     Start-Service $name
 
     # ---- check that it answers and can open the database
+    #      (this PC talks to itself, so the certificate is not checked for this one call only)
     $ok = $false
-    foreach ($i in 1..15) {
-        try {
-            $r = Invoke-RestMethod "http://127.0.0.1:$port/api/diagnostics/database" -TimeoutSec 5
-            if ($r.status -eq 'Connected') { $ok = $true; break }
-        } catch { }
-        Start-Sleep 2
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+    $oldCheck = [Net.ServicePointManager]::ServerCertificateValidationCallback
+    [Net.ServicePointManager]::ServerCertificateValidationCallback = { $true }
+    try {
+        foreach ($i in 1..15) {
+            try {
+                $r = Invoke-RestMethod "https://127.0.0.1:$port/api/diagnostics/database" -TimeoutSec 5
+                if ($r.status -eq 'Connected') { $ok = $true; break }
+            } catch { }
+            Start-Sleep 2
+        }
+    } finally {
+        [Net.ServicePointManager]::ServerCertificateValidationCallback = $oldCheck
     }
     if (-not $ok) {
         if ($db) { Stop-MobileServer; Remove-Item $config -Force }
@@ -153,10 +204,13 @@ try {
     Write-Host ''
     Write-Host 'Write these in part 6 of the manual:'
     foreach ($n in Get-NetIPConfiguration | Where-Object { $_.IPv4DefaultGateway -and $_.InterfaceAlias -ne 'Tailscale' }) {
-        Write-Host "  Shop Wi-Fi:        http://$($n.IPv4Address[0].IPAddress):$port"
+        Write-Host "  Shop Wi-Fi:        https://$($n.IPv4Address[0].IPAddress):$port"
     }
     $ts = Get-NetIPAddress -InterfaceAlias Tailscale -AddressFamily IPv4 -ErrorAction SilentlyContinue | Select-Object -First 1
-    if ($ts) { Write-Host "  Outside the shop:  http://$($ts.IPAddress):$port" }
+    if ($ts) { Write-Host "  Outside the shop:  https://$($ts.IPAddress):$port" }
+    Write-Host ''
+    Write-Host '  Server fingerprint (each phone asks to confirm it once; it must match exactly):'
+    Write-Host ('  ' + (($fingerprint -split '(.{4})' | Where-Object { $_ }) -join ' '))
 }
 catch {
     Write-Host ''

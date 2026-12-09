@@ -20,6 +20,26 @@ class LocalStore {
     _prefs = await SharedPreferences.getInstance();
   }
 
+  // ---------------- trusted server certificates ("host:port" -> fingerprint) ----------------
+  static Map<String, String> get _pins {
+    final raw = _prefs.getString('server_pins');
+    if (raw == null) return {};
+    try {
+      return (jsonDecode(raw) as Map).map((k, v) => MapEntry(k.toString(), v.toString()));
+    } catch (_) {
+      return {};
+    }
+  }
+
+  /// The certificate fingerprint this phone trusts for the server at [hostPort], or null.
+  static String? pinFor(String hostPort) => _pins[hostPort];
+
+  static Future<void> savePin(String hostPort, String fingerprint) async {
+    final pins = _pins;
+    pins[hostPort] = fingerprint;
+    await _prefs.setString('server_pins', jsonEncode(pins));
+  }
+
   static bool get isLoggedIn => _prefs.getBool('logged_in') ?? false;
 
   static String get displayName =>

@@ -2,13 +2,12 @@
     <!-- The API runs on the office laptop (Wi-Fi or Tailscale). Debug builds get this permission
          automatically; a release APK needs it here or it cannot reach the server at all. -->
     <uses-permission android:name="android.permission.INTERNET"/>
-    <!-- usesCleartextTraffic: the API is reached at http://<laptop-ip>:5159 inside the office network
-         or Tailscale (Tailscale itself is encrypted). Release builds block plain http without this. -->
+    <!-- The server is reached over HTTPS only (https://<pc-ip>:5159). Its certificate is checked
+         against the fingerprint the user trusted once, so plain http is not allowed. -->
     <application
         android:label="Darwin Trading"
         android:name="${applicationName}"
-        android:icon="@mipmap/ic_launcher"
-        android:usesCleartextTraffic="true">
+        android:icon="@mipmap/ic_launcher">
         <activity
             android:name=".MainActivity"
             android:exported="true"

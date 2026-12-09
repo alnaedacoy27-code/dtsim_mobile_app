@@ -1,14 +1,57 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io' show Platform;
+import 'dart:io' show HttpClient, Platform, X509Certificate;
 import 'package:http/http.dart' as http;
+import 'package:http/io_client.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'local_store.dart';
+import 'tls_pin.dart';
 
 class ApiService {
   static late SharedPreferences _prefs;
 
-  static const _defaultUrl = 'http://192.168.1.2:5159';
+  static const _defaultUrl = 'https://192.168.1.2:5159';
+
+  /// Every request goes through this client. The server has its own (self-signed) certificate,
+  /// so it is accepted only when it is exactly the one this phone trusted for that server.
+  static final http.Client _client =
+      IOClient(HttpClient()..badCertificateCallback = _acceptPinned);
+
+  static bool _acceptPinned(X509Certificate cert, String host, int port) {
+    final pin = LocalStore.pinFor('$host:$port');
+    return pin != null && fingerprintMatches(cert.der, pin);
+  }
+
+  static String _hostPort(Uri uri) => '${uri.host}:${uri.port}';
+
+  /// Connects once to read the server's certificate fingerprint (the connection is then refused).
+  /// Null when the server could not be reached or its certificate is already trusted by the phone.
+  static Future<String?> _readFingerprint(Uri uri) async {
+    String? seen;
+    final probe = HttpClient()
+      ..connectionTimeout = const Duration(seconds: 6)
+      ..badCertificateCallback = (cert, host, port) {
+        seen = fingerprintHex(cert.der);
+        return false;
+      };
+    try {
+      final request = await probe.getUrl(uri).timeout(const Duration(seconds: 6));
+      final response = await request.close().timeout(const Duration(seconds: 6));
+      await response.drain<void>();
+    } catch (_) {
+      // refused on purpose (or unreachable): what matters is the certificate we saw
+    } finally {
+      probe.close(force: true);
+    }
+    return seen;
+  }
+
+  /// The user compared the fingerprint with the PC and trusts this server.
+  static Future<void> trustServer(String url, String fingerprint) async {
+    final uri = Uri.tryParse(normalizeUrl(url));
+    if (uri == null || uri.host.isEmpty) return;
+    await LocalStore.savePin(_hostPort(uri), fingerprint);
+  }
 
   static Future<void> init() async {
     _prefs = await SharedPreferences.getInstance();
@@ -21,17 +64,17 @@ class ApiService {
     await _prefs.setString('api_base_url', normalizeUrl(value));
   }
 
-  /// "100.64.1.2" -> "http://100.64.1.2:5159". Adds http:// and the default
+  /// "100.64.1.2" -> "https://100.64.1.2:5159". Adds https:// and the default
   /// API port when they are missing and removes trailing slashes.
   static String normalizeUrl(String value) {
     var s = value.trim();
     if (s.isEmpty) return s;
-    if (!s.startsWith('http://') && !s.startsWith('https://')) {
-      s = 'http://$s';
+    if (!RegExp(r'^https?://', caseSensitive: false).hasMatch(s)) {
+      s = 'https://$s';
     }
     s = s.replaceAll(RegExp(r'/+$'), '');
     final uri = Uri.tryParse(s);
-    if (uri != null && uri.host.isNotEmpty && !uri.hasPort && uri.scheme == 'http') {
+    if (uri != null && uri.host.isNotEmpty && !uri.hasPort) {
       s = uri.replace(port: 5159).toString().replaceAll(RegExp(r'/+$'), '');
     }
     return s;
@@ -67,10 +110,21 @@ class ApiService {
       return ConnectionTestResult(false, 'Enter a valid address.');
     }
 
+    final uri = Uri.parse('$base/api/diagnostics/database');
+
+    // First time on this server: show its certificate fingerprint so the user can compare it
+    // with the one Setup printed on the PC, and trust it (trust on first use, checked by eye).
+    if (uri.scheme == 'https' && LocalStore.pinFor(_hostPort(uri)) == null) {
+      final seen = await _readFingerprint(uri);
+      if (seen != null) {
+        return ConnectionTestResult(false,
+            'Check that this matches the fingerprint shown on the PC: ${groupFingerprint(seen)}',
+            fingerprint: seen);
+      }
+    }
+
     try {
-      final response = await http
-          .get(Uri.parse('$base/api/diagnostics/database'))
-          .timeout(const Duration(seconds: 6));
+      final response = await _client.get(uri).timeout(const Duration(seconds: 6));
 
       if (response.statusCode == 200) {
         return ConnectionTestResult(true, 'Connected to the system.');
@@ -109,7 +163,7 @@ class ApiService {
 
     http.Response response;
     try {
-      response = await http.post(
+      response = await _client.post(
         uri,
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode({
@@ -194,7 +248,7 @@ class ApiService {
 
     http.Response response;
     try {
-      response = await http.get(
+      response = await _client.get(
         uri,
         headers: {
           'Accept': 'application/json',
@@ -286,17 +340,17 @@ class ApiService {
     try {
       switch (method) {
         case 'POST':
-          response = await http
+          response = await _client
               .post(uri, headers: headers, body: body == null ? null : jsonEncode(body))
               .timeout(wait);
           break;
         case 'PUT':
-          response = await http
+          response = await _client
               .put(uri, headers: headers, body: body == null ? null : jsonEncode(body))
               .timeout(wait);
           break;
         default:
-          response = await http.delete(uri, headers: headers).timeout(wait);
+          response = await _client.delete(uri, headers: headers).timeout(wait);
       }
     } on TimeoutException {
       throw ApiException(
@@ -378,5 +432,8 @@ class SavedServer {
 class ConnectionTestResult {
   final bool ok;
   final String message;
-  const ConnectionTestResult(this.ok, this.message);
+
+  /// Set when the server's certificate is not trusted yet: the user must compare and trust it.
+  final String? fingerprint;
+  const ConnectionTestResult(this.ok, this.message, {this.fingerprint});
 }
