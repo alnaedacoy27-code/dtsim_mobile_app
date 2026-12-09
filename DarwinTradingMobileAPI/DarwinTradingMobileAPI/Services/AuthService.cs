@@ -102,7 +102,6 @@ public class AuthService
             bool isLocked = Convert.ToInt32(reader["is_locked"]) != 0;
             bool tempLocked = Convert.ToInt32(reader["temp_locked"]) != 0;
             int minutesLeft = Convert.ToInt32(reader["mins_left"]);
-            int failedAttempts = Convert.ToInt32(reader["failed_attempts"]);
 
             reader.Close();
 
@@ -120,43 +119,18 @@ public class AuthService
 
             if (!PasswordHasher.Verify(password, passwordHash))
             {
-                if (isSuperadmin)
+                // Every 3 wrong passwords in a row start a wait that grows each round: 1, 5, 10, 30 minutes,
+                // then 1 hour (UnlockRules.WaitSecondsAfter, the same as the desktop's AuthService.RecordWrongPassword).
+                // The same for every account; the Superadmin is never locked, only made to wait.
+                // MySQL runs SET left to right, so in locked_until failed_attempts already holds the new count.
+                string wait = UnlockRules.WaitSecondsSql("failed_attempts");
+                using (var update = new MySqlCommand($"""
+                    UPDATE users SET
+                        failed_attempts = failed_attempts + 1,
+                        locked_until = IF({wait} > 0, DATE_ADD(NOW(), INTERVAL {wait} SECOND), locked_until)
+                    WHERE id = @id
+                    """, connection))
                 {
-                    // Never locked out, but every wrong password makes the next try wait longer:
-                    // 3 wrong = 30 seconds, then 1, 2, 4 ... up to 15 minutes. The same rule as the desktop
-                    // (DTSIMS2 AuthService.RecordSuperadminFailure). MySQL runs SET left to right, so in
-                    // locked_until failed_attempts already holds the new count.
-                    using var update = new MySqlCommand("""
-                        UPDATE users SET
-                            failed_attempts = failed_attempts + 1,
-                            locked_until = IF(
-                                failed_attempts >= 3,
-                                DATE_ADD(NOW(), INTERVAL LEAST(900, 30 * POW(2, failed_attempts - 3)) SECOND),
-                                locked_until
-                            )
-                        WHERE id = @id
-                        """, connection);
-
-                    update.Parameters.AddWithValue("@id", userId);
-                    update.ExecuteNonQuery();
-                }
-                else
-                {
-                    using var update = new MySqlCommand("""
-                        UPDATE users SET
-                            locked_until = IF(
-                                failed_attempts + 1 >= 5,
-                                DATE_ADD(NOW(), INTERVAL 15 MINUTE),
-                                locked_until
-                            ),
-                            failed_attempts = IF(
-                                failed_attempts + 1 >= 5,
-                                0,
-                                failed_attempts + 1
-                            )
-                        WHERE id = @id
-                        """, connection);
-
                     update.Parameters.AddWithValue("@id", userId);
                     update.ExecuteNonQuery();
                 }
@@ -164,13 +138,11 @@ public class AuthService
                 WriteAudit(connection, userId, realUsername,
                     "LOGIN_FAILED", "Wrong password");
 
+                // The phone never says whether an account exists or is waiting before the password is right:
+                // the same words as for an unknown username. The app then offers Text me / Email me.
                 return new LoginResult
                 {
-                    Message = isSuperadmin
-                        ? "Invalid username or password."
-                        : failedAttempts + 1 >= 5
-                            ? "Too many failed attempts. This account is locked for 15 minutes."
-                            : "Invalid username or password." // same as an unknown username: no hint which usernames exist
+                    Message = "Invalid username or password."
                 };
             }
 

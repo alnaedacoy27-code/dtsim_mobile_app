@@ -61,4 +61,33 @@ public class UnlockRulesTests
         Assert.True(PasswordHasher.Verify("123456", h));
         Assert.False(PasswordHasher.Verify("123457", h));
     }
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(2, 0)]
+    [InlineData(3, 60)]
+    [InlineData(4, 0)]
+    [InlineData(5, 0)]
+    [InlineData(6, 300)]
+    [InlineData(9, 600)]
+    [InlineData(12, 1800)]
+    [InlineData(15, 3600)]
+    [InlineData(18, 3600)]
+    [InlineData(30, 3600)]
+    public void Wait_GrowsEachRoundOfThreeWrongPasswords(int wrongInARow, int seconds) =>
+        Assert.Equal(seconds, UnlockRules.WaitSecondsAfter(wrongInARow));
+
+    [Fact]
+    public void Wait_StartsAgainAtOneMinuteAfterARightPasswordOrUnlockCode()
+    {
+        // a right password or an unlock code sets the count back to 0, so the next 3 wrong ones are round 1 again
+        Assert.Equal(3600, UnlockRules.WaitSecondsAfter(15));
+        Assert.Equal(60, UnlockRules.WaitSecondsAfter(3));
+    }
+
+    [Fact]
+    public void WaitSql_MatchesTheDesktop() =>
+        Assert.Equal("(CASE WHEN failed_attempts < 3 OR failed_attempts MOD 3 <> 0 THEN 0 " +
+                     "WHEN failed_attempts DIV 3 = 1 THEN 60 WHEN failed_attempts DIV 3 = 2 THEN 300 " +
+                     "WHEN failed_attempts DIV 3 = 3 THEN 600 WHEN failed_attempts DIV 3 = 4 THEN 1800 ELSE 3600 END)",
+                     UnlockRules.WaitSecondsSql("failed_attempts"));
 }

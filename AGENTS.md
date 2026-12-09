@@ -26,7 +26,7 @@ Rules that are not obvious from the code. Keep this file short; update it when a
 | `Services/PasswordHasher.cs` (hash and verify) | `Modules/PasswordHasher.vb` |
 | `Services/Units.cs` and `lib/services/units.dart` | the `Units` module in `Modules/InventoryData.vb` |
 | `Services/MobileAccess.cs` | `Modules/Permissions.vb` defaults |
-| Superadmin wait after wrong passwords in `AuthService.Login` | `AuthService.RecordSuperadminFailure` |
+| Wait after wrong passwords (1, 5, 10, 30 min, then 1 h) in `AuthService.Login`, `UnlockRules.WaitSecondsAfter` | `AuthService.RecordWrongPassword`, `UnlockRules.WaitSecondsAfter` |
 | `Services/UnlockRules.cs`, `Services/UnlockService.cs` (unlock code by text or email; tables `unlock_codes`, `users.email`, settings `smtp_*`) | `Modules/UnlockRules.vb`, `Modules/UnlockService.vb`, `Modules/EmailService.vb` |
 
 ## Server rules

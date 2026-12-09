@@ -67,4 +67,32 @@ public static class UnlockRules
     public static string SentMessage(string channel) => channel == ChannelEmail ? SentEmailMessage : SentSmsMessage;
 
     public static string MissingContactMessage(string channel) => channel == ChannelEmail ? NoEmailMessage : NoMobileMessage;
+    // ---- The wait after wrong passwords: every 3 wrong passwords in a row start a wait, and each round waits
+    // ---- longer: 1, 5, 10, 30 minutes, then 1 hour every time. Only a right password or an unlock code starts
+    // ---- the count again. The same schedule as the desktop (DTSIMS2 UnlockRules.WaitSecondsAfter).
+
+    /// <summary>How many wrong passwords in a row start a wait.</summary>
+    public const int TriesPerRound = 3;
+
+    /// <summary>The wait for round 1, 2, 3 ... in minutes; after the last round it stays at the last value.</summary>
+    public static readonly int[] WaitMinutes = { 1, 5, 10, 30, 60 };
+
+    /// <summary>The wait (seconds) that starts right after this many wrong passwords in a row; 0 = no wait yet.</summary>
+    public static int WaitSecondsAfter(int wrongInARow)
+    {
+        if (wrongInARow < TriesPerRound || wrongInARow % TriesPerRound != 0) return 0;
+        int round = wrongInARow / TriesPerRound;
+        return WaitMinutes[Math.Min(round, WaitMinutes.Length) - 1] * 60;
+    }
+
+    /// <summary>The same schedule as a MySQL expression over a count column (only constants and the column name go in).</summary>
+    public static string WaitSecondsSql(string countColumn)
+    {
+        var sb = new System.Text.StringBuilder();
+        sb.Append($"(CASE WHEN {countColumn} < {TriesPerRound} OR {countColumn} MOD {TriesPerRound} <> 0 THEN 0");
+        for (int i = 0; i < WaitMinutes.Length - 1; i++)
+            sb.Append($" WHEN {countColumn} DIV {TriesPerRound} = {i + 1} THEN {WaitMinutes[i] * 60}");
+        sb.Append($" ELSE {WaitMinutes[^1] * 60} END)");
+        return sb.ToString();
+    }
 }
