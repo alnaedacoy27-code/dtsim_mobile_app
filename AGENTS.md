@@ -23,10 +23,11 @@ Rules that are not obvious from the code. Keep this file short; update it when a
 |---|---|
 | Delivery methods in `Services/AuthService.cs` | `Modules/DeliveryData.vb` |
 | `Services/SupplierReturnService.cs` | `Modules/SupplierReturnData.vb` |
-| `Services/PasswordHasher.cs` (verify only) | `Modules/PasswordHasher.vb` |
+| `Services/PasswordHasher.cs` (hash and verify) | `Modules/PasswordHasher.vb` |
 | `Services/Units.cs` and `lib/services/units.dart` | the `Units` module in `Modules/InventoryData.vb` |
 | `Services/MobileAccess.cs` | `Modules/Permissions.vb` defaults |
 | Superadmin wait after wrong passwords in `AuthService.Login` | `AuthService.RecordSuperadminFailure` |
+| `Services/UnlockRules.cs`, `Services/UnlockService.cs` (unlock code by text or email; tables `unlock_codes`, `users.email`, settings `smtp_*`) | `Modules/UnlockRules.vb`, `Modules/UnlockService.vb`, `Modules/EmailService.vb` |
 
 ## Server rules
 

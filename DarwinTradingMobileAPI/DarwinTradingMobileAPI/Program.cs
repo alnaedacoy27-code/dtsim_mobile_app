@@ -26,6 +26,7 @@ if (!builder.Environment.IsDevelopment())
 
 builder.Services.AddControllers();
 builder.Services.AddScoped<AuthService>();
+builder.Services.AddScoped<UnlockService>();
 builder.Services.AddScoped<ProductService>();
 builder.Services.AddScoped<SupplierReturnService>();
 builder.Services.AddScoped<SupplierService>();

@@ -27,6 +27,39 @@ public class AuthController : ControllerBase
         _configuration = configuration;
     }
 
+    public class UnlockRequest
+    {
+        public string Username { get; set; } = "";
+        /// <summary>"sms" or "email".</summary>
+        public string Channel { get; set; } = "";
+    }
+
+    public class UnlockConfirm
+    {
+        public string Username { get; set; } = "";
+        public string Code { get; set; } = "";
+    }
+
+    /// <summary>After too many wrong passwords: send a 6-digit unlock code by text or email.</summary>
+    [AllowAnonymous]
+    [EnableRateLimiting("login")]
+    [HttpPost("unlock/request")]
+    public IActionResult RequestUnlock([FromBody] UnlockRequest request, [FromServices] UnlockService unlock)
+    {
+        var r = unlock.RequestCode(request.Username, request.Channel);
+        return r.Ok ? Ok(new { message = r.Message }) : BadRequest(new { message = r.Message });
+    }
+
+    /// <summary>Checks the typed code; when it is right the wait ends and the person can sign in again.</summary>
+    [AllowAnonymous]
+    [EnableRateLimiting("login")]
+    [HttpPost("unlock/confirm")]
+    public IActionResult ConfirmUnlock([FromBody] UnlockConfirm request, [FromServices] UnlockService unlock)
+    {
+        var r = unlock.ConfirmCode(request.Username, request.Code);
+        return r.Ok ? Ok(new { message = r.Message }) : BadRequest(new { message = r.Message });
+    }
+
     public class LoginRequest
     {
         public string Username { get; set; } = "";

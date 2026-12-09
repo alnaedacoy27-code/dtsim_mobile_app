@@ -1,5 +1,6 @@
 # Runs the server tests, then checks and tests the phone app. The last line says VERIFY OK.
-$ErrorActionPreference = 'Stop'
+# 'Continue': Windows PowerShell 5.1 treats a tool's normal notes on stderr as errors; the exit codes below decide
+$ErrorActionPreference = 'Continue'
 Set-Location $PSScriptRoot
 dotnet test DarwinTradingMobileAPI/DarwinTradingMobileAPI.slnx
 if ($LASTEXITCODE -ne 0) { throw 'API TESTS FAILED' }

@@ -238,6 +238,38 @@ class ApiService {
     );
   }
 
+  /// After too many wrong passwords: ask for a 6-digit unlock code by "sms" or "email". Does not need a login.
+  static Future<UnlockReply> requestUnlock(String username, String channel) =>
+      _unlockPost('/api/Auth/unlock/request', {'username': username, 'channel': channel});
+
+  /// Sends the typed unlock code. When it is right, the wait ends and the person can log in again.
+  static Future<UnlockReply> confirmUnlock(String username, String code) =>
+      _unlockPost('/api/Auth/unlock/confirm', {'username': username, 'code': code});
+
+  static Future<UnlockReply> _unlockPost(String path, Map<String, String> body) async {
+    http.Response response;
+    try {
+      response = await _client
+          .post(Uri.parse('$baseUrl$path'),
+              headers: {'Content-Type': 'application/json'}, body: jsonEncode(body))
+          .timeout(const Duration(seconds: 30)); // an email can take a few seconds
+    } on TimeoutException {
+      return const UnlockReply(false, 'Connection timed out. Please try again.');
+    } catch (_) {
+      return const UnlockReply(false, 'Cannot reach the server. Please check your connection and try again.');
+    }
+    if (response.statusCode == 429) {
+      return const UnlockReply(false, 'Too many tries. Wait a minute, then try again.');
+    }
+    String? message;
+    try {
+      final data = jsonDecode(response.body);
+      if (data is Map && data['message'] is String) message = data['message'] as String;
+    } catch (_) {}
+    return UnlockReply(response.statusCode == 200,
+        message ?? 'Something went wrong on the server (HTTP ${response.statusCode}). Please try again.');
+  }
+
   /// Authenticated GET. Returns the decoded JSON body.
   /// Throws [SessionExpiredException] on 401 and [ApiException] otherwise.
   static Future<dynamic> getJson(
@@ -436,4 +468,10 @@ class ConnectionTestResult {
   /// Set when the server's certificate is not trusted yet: the user must compare and trust it.
   final String? fingerprint;
   const ConnectionTestResult(this.ok, this.message, {this.fingerprint});
+}
+/// The server's answer to an unlock request or code: whether it worked and what to show.
+class UnlockReply {
+  final bool ok;
+  final String message;
+  const UnlockReply(this.ok, this.message);
 }

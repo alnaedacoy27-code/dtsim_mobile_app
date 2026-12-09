@@ -4,6 +4,7 @@ import '../services/app_logo.dart';
 import '../services/brand.dart';
 import 'home_shell.dart';
 import 'server_settings_sheet.dart';
+import 'unlock_sheet.dart';
 
 /// Log in, looking like the desktop's: the maroon Darwin Trading panel on top, the form below.
 class LoginScreen extends StatefulWidget {
@@ -17,6 +18,20 @@ class _LoginScreenState extends State<LoginScreen> {
   final _password = TextEditingController();
   bool _busy = false;
   bool _obscure = true;
+  bool _offerUnlock = false;
+
+  Future<void> _openUnlock() async {
+    final name = _username.text.trim();
+    if (name.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Type your username first.')));
+      return;
+    }
+    final unlocked = await showUnlockSheet(context, name);
+    if (!mounted || !unlocked) return;
+    setState(() => _offerUnlock = false);
+    _password.clear();
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Your account is unlocked. Log in again.')));
+  }
 
   Future<void> _apiLogin() async {
     if (_username.text.trim().isEmpty || _password.text.isEmpty) {
@@ -33,6 +48,9 @@ class _LoginScreenState extends State<LoginScreen> {
       if (e.type == AuthFailure.noAccess) {
         await _showAccessDenied(e.message);
       } else {
+        // the server does not say "wait" (it never tells which usernames exist), so after any wrong
+        // sign-in offer the unlock code; the unlock screen then says what applies to this account
+        if (e.type == AuthFailure.invalidCredentials) setState(() => _offerUnlock = true);
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content: Text(e.message),
           duration: const Duration(seconds: 5),
@@ -196,6 +214,16 @@ class _LoginScreenState extends State<LoginScreen> {
                             ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
                             : const Text('Log in', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
                       ),
+                      if (_offerUnlock)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 10),
+                          child: TextButton.icon(
+                            onPressed: _busy ? null : _openUnlock,
+                            style: TextButton.styleFrom(foregroundColor: Brand.maroon),
+                            icon: const Icon(Icons.lock_open_outlined, size: 18),
+                            label: const Text('Locked out? Unlock with a code (text or email)'),
+                          ),
+                        ),
                       const SizedBox(height: 18),
                       InkWell(
                         onTap: _busy ? null : _openServerSettings,
