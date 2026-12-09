@@ -5,7 +5,7 @@ dotnet test DarwinTradingMobileAPI/DarwinTradingMobileAPI.slnx
 if ($LASTEXITCODE -ne 0) { throw 'API TESTS FAILED' }
 Push-Location darwin_trading_mobile
 try {
-    flutter analyze
+    flutter analyze --no-fatal-infos
     if ($LASTEXITCODE -ne 0) { throw 'FLUTTER ANALYZE FAILED' }
     flutter test
     if ($LASTEXITCODE -ne 0) { throw 'FLUTTER TESTS FAILED' }

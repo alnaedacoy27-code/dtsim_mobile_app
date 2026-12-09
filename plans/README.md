@@ -8,7 +8,7 @@ Plan numbers match the findings in the audit. Plans 001, 007, 008, 009, 010, 011
 
 | Plan | Title | Priority | Effort | Depends on | Status |
 |------|-------|----------|--------|------------|--------|
-| 005 | Add tests for the server and app, and CI | P1 | M | — | PARTLY DONE (tests pass; flutter analyze has 30 existing infos: owner to choose --no-fatal-infos) |
+| 005 | Add tests for the server and app, and CI | P1 | M | — | DONE (owner chose flutter analyze --no-fatal-infos for the 30 existing infos) |
 | 003 | Re-check the user on every request; fail closed | P1 | M | (005 recommended) | DONE (manual disable/lock/demote checks pending) |
 | 004 | Rate-limit phone sign-in; Superadmin backoff | P1 | S | — | DONE (curl 429 check and Superadmin wait check pending on a running server) |
 | 002 | Encrypt phone ↔ server traffic (HTTPS + pinning, or Tailscale only) | P1 | M-L | owner choice (Step 0) | DONE (option A; Setup.cmd install test on the PC and phone trust/login test pending) |
