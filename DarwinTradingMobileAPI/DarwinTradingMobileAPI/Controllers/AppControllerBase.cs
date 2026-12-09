@@ -1,0 +1,42 @@
+using DarwinTradingMobileAPI.Services;
+using Microsoft.AspNetCore.Mvc;
+
+namespace DarwinTradingMobileAPI.Controllers;
+
+/// <summary>
+/// Every phone controller inherits this. The user's role and status come from the database on every
+/// request (loaded by the session check in Program.cs), never from the token.
+/// </summary>
+public abstract class AppControllerBase : ControllerBase
+{
+    /// <summary>The signed-in user as they are right now; null only on a request that skipped the session check.</summary>
+    protected LiveUser? Me => HttpContext.Items["LiveUser"] as LiveUser;
+
+    protected int CurrentUserId() => Me?.Id ?? 0;
+
+    /// <summary>The text shown when the user may not use this part of the app.</summary>
+    protected virtual string NoAccessMessage => "You don't have access to this feature.";
+
+    protected IActionResult NoAccess() =>
+        StatusCode(StatusCodes.Status403Forbidden, new
+        {
+            code = "NO_ACCESS",
+            message = NoAccessMessage
+        });
+
+    /// <summary>
+    /// Checked on every request with the live role, so a permission or role change on the desktop
+    /// applies at once. The phone app permission itself is checked too.
+    /// </summary>
+    protected bool HasAccess(string module)
+    {
+        var me = Me;
+        if (me is null || me.Id <= 0) return false;
+
+        var auth = HttpContext.RequestServices.GetRequiredService<AuthService>();
+        var permissions = auth.GetPermissions(me.Id, me.Role);
+        if (!MobileAccess.CanUseApp(permissions, me.Role)) return false;
+
+        return permissions.TryGetValue(module, out var allowed) && allowed;
+    }
+}

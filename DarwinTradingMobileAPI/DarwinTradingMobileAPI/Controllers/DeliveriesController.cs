@@ -8,7 +8,7 @@ namespace DarwinTradingMobileAPI.Controllers;
 [ApiController]
 [Authorize]
 [Route("api/[controller]")]
-public class DeliveriesController : ControllerBase
+public class DeliveriesController : AppControllerBase
 {
     private readonly AuthService _service;
 
@@ -164,39 +164,4 @@ public class DeliveriesController : ControllerBase
         };
     }
 
-    private IActionResult NoAccess() =>
-        StatusCode(StatusCodes.Status403Forbidden, new
-        {
-            code = "NO_ACCESS",
-            message = "You don't have access to this feature."
-        });
-
-    private int CurrentUserId()
-    {
-        var idText =
-            User.FindFirstValue(ClaimTypes.NameIdentifier)
-            ?? User.FindFirstValue("nameid")
-            ?? User.FindFirstValue("sub");
-
-        return int.TryParse(idText, out var id) ? id : 0;
-    }
-
-    private bool HasAccess(string module)
-    {
-        var role =
-            User.FindFirstValue(ClaimTypes.Role)
-            ?? User.FindFirstValue("role")
-            ?? "";
-
-        var userId = CurrentUserId();
-        if (userId <= 0) return false;
-
-        var permissions = _service.GetPermissions(userId, role);
-
-        // The phone app permission is checked on every request too, so taking it away
-        // in Permission Maintenance stops a phone that is already signed in.
-        if (!MobileAccess.CanUseApp(permissions, role)) return false;
-
-        return permissions.TryGetValue(module, out var allowed) && allowed;
-    }
 }

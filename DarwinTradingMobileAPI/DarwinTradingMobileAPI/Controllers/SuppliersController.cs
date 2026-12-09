@@ -13,7 +13,7 @@ namespace DarwinTradingMobileAPI.Controllers;
 [ApiController]
 [Authorize]
 [Route("api/[controller]")]
-public class SuppliersController : ControllerBase
+public class SuppliersController : AppControllerBase
 {
     private const string Module = "suppliers";
 
@@ -79,31 +79,8 @@ public class SuppliersController : ControllerBase
         _ => StatusCode(500, new { message = "Something went wrong. Check the API logs." })
     };
 
-    private IActionResult NoAccess() =>
-        StatusCode(StatusCodes.Status403Forbidden, new
-        {
-            code = "NO_ACCESS",
-            message = "You don't have access to suppliers."
-        });
+    protected override string NoAccessMessage => "You don't have access to suppliers.";
 
-    private int CurrentUserId()
-    {
-        var idText =
-            User.FindFirstValue(ClaimTypes.NameIdentifier)
-            ?? User.FindFirstValue("nameid")
-            ?? User.FindFirstValue("sub");
-        return int.TryParse(idText, out var id) ? id : 0;
-    }
-
-    // Checked on every request (like ProductsController): a permission change on the desktop applies at once.
-    private bool HasAccess()
-    {
-        var role = User.FindFirstValue(ClaimTypes.Role) ?? User.FindFirstValue("role") ?? "";
-        var userId = CurrentUserId();
-        if (userId <= 0) return false;
-
-        var permissions = _auth.GetPermissions(userId, role);
-        if (!MobileAccess.CanUseApp(permissions, role)) return false;
-        return permissions.TryGetValue(Module, out var allowed) && allowed;
-    }
+    // Checked on every request with the live role (AppControllerBase): a permission change on the desktop applies at once.
+    private bool HasAccess() => HasAccess(Module);
 }

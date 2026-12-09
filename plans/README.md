@@ -9,7 +9,7 @@ Plan numbers match the findings in the audit. Plans 001, 007, 008, 009, 010, 011
 | Plan | Title | Priority | Effort | Depends on | Status |
 |------|-------|----------|--------|------------|--------|
 | 005 | Add tests for the server and app, and CI | P1 | M | — | PARTLY DONE (tests pass; flutter analyze has 30 existing infos: owner to choose --no-fatal-infos) |
-| 003 | Re-check the user on every request; fail closed | P1 | M | (005 recommended) | TODO |
+| 003 | Re-check the user on every request; fail closed | P1 | M | (005 recommended) | DONE (manual disable/lock/demote checks pending) |
 | 004 | Rate-limit phone sign-in; Superadmin backoff | P1 | S | — | TODO |
 | 002 | Encrypt phone ↔ server traffic (HTTPS + pinning, or Tailscale only) | P1 | M-L | owner choice (Step 0) | TODO |
 | 006 | Live updates from `change_log`; fix supplier refresh | P2 | S | (005 recommended) | TODO |

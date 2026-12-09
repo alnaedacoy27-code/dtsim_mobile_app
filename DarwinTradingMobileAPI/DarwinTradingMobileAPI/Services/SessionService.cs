@@ -2,7 +2,11 @@
 
 namespace DarwinTradingMobileAPI.Services;
 
-public enum SessionState { Active, Ended, Unknown }
+/// <summary>
+/// Active: the session goes on. Ended: an administrator (or a newer phone) ended it. Missing: no such session.
+/// Error: the database could not be read, so we cannot tell (the request is refused, not let through).
+/// </summary>
+public enum SessionState { Active, Ended, Missing, Error }
 
 /// <summary>
 /// Records mobile logins in the same user_sessions table the desktop system
@@ -12,6 +16,7 @@ public enum SessionState { Active, Ended, Unknown }
 public class SessionService
 {
     private readonly string _connectionString;
+    private readonly ILogger<SessionService> _log;
 
     // The text the desktop shows under "Current module".
     // Change a label here if you want it to match the desktop wording.
@@ -23,8 +28,9 @@ public class SessionService
         ["settings"] = "Settings"
     };
 
-    public SessionService(IConfiguration configuration)
+    public SessionService(IConfiguration configuration, ILogger<SessionService> log)
     {
+        _log = log;
         _connectionString =
             configuration.GetConnectionString("Dtsims2")
             ?? throw new InvalidOperationException("Database connection string is missing.");
@@ -39,7 +45,8 @@ public class SessionService
 
     // ---------------------------------------------------------------
     // Start: called right after a successful login. Returns the session id
-    // (put in the token), or null if it could not be recorded.
+    // (put in the token), or null if it could not be recorded. Then the login is
+    // refused ("try again"): a token without a session could never be ended.
     // ---------------------------------------------------------------
     public string? StartSession(int userId, string username, string? deviceName, string? ip)
     {
@@ -62,9 +69,10 @@ public class SessionService
             EndOtherPhones(c, cmd.LastInsertedId, userId, username);
             return sid;
         }
-        catch
+        catch (Exception ex)
         {
-            return null; // monitoring must never block a login
+            _log.LogError(ex, "Could not record a phone session");
+            return null;
         }
     }
 
@@ -117,11 +125,12 @@ public class SessionService
                 "SELECT is_active FROM user_sessions WHERE session_id = @s", c);
             cmd.Parameters.AddWithValue("@s", sessionId);
             var v = cmd.ExecuteScalar();
-            return v == null ? SessionState.Unknown : SessionState.Ended;
+            return v == null ? SessionState.Missing : SessionState.Ended;
         }
-        catch
+        catch (Exception ex)
         {
-            return SessionState.Unknown;
+            _log.LogError(ex, "Could not check a phone session");
+            return SessionState.Error;
         }
     }
 

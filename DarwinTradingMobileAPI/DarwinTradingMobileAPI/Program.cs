@@ -29,6 +29,7 @@ builder.Services.AddScoped<ProductService>();
 builder.Services.AddScoped<SupplierReturnService>();
 builder.Services.AddScoped<SupplierService>();
 builder.Services.AddSingleton<SessionService>();
+builder.Services.AddScoped<CurrentUserService>();
 builder.Services.AddHostedService<DarwinTradingMobileAPI.MobileSessionCleaner>();
 builder.Services.AddOpenApi();
 builder.Services.AddSwaggerGen();
@@ -82,28 +83,73 @@ if (!app.Environment.IsDevelopment())
 
 app.UseAuthentication();
 
-// Mobile session tracking: refresh "last seen" on every request and reject a
-// session an administrator ended in the desktop's User Monitoring.
+// Every signed-in request: refresh "last seen", reject a session an administrator ended in the
+// desktop's User Monitoring, and load the user as they are NOW (a disabled, locked or removed user
+// is signed out; the controllers use the live role, not the one in the token).
+// When the database cannot be read the request is refused ("try again"), never let through.
 app.Use(async (context, next) =>
 {
-    var sid = context.User.FindFirst("msid")?.Value;
+    bool authenticated = context.User.Identity?.IsAuthenticated == true;
+    bool anonymousEndpoint = context.GetEndpoint()?.Metadata
+        .GetMetadata<Microsoft.AspNetCore.Authorization.IAllowAnonymous>() != null;
 
-    if (context.User.Identity?.IsAuthenticated == true && !string.IsNullOrEmpty(sid))
+    if (!authenticated || anonymousEndpoint)
     {
-        var sessions = context.RequestServices.GetRequiredService<SessionService>();
+        await next();
+        return;
+    }
 
-        if (sessions.Touch(sid) == SessionState.Ended)
+    var sid = context.User.FindFirst("msid")?.Value;
+    var state = SessionState.Missing;
+    LiveUser? user = null;
+
+    if (!string.IsNullOrEmpty(sid))
+    {
+        state = context.RequestServices.GetRequiredService<SessionService>().Touch(sid);
+        if (state == SessionState.Active)
         {
-            context.Response.StatusCode = StatusCodes.Status401Unauthorized;
-            await context.Response.WriteAsJsonAsync(new
+            var idText = context.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value
+                         ?? context.User.FindFirst("nameid")?.Value
+                         ?? context.User.FindFirst("sub")?.Value;
+            if (int.TryParse(idText, out var userId))
             {
-                code = "SESSION_ENDED",
-                message = "Your session was ended. Please sign in again."
-            });
-            return;
+                try
+                {
+                    user = context.RequestServices.GetRequiredService<CurrentUserService>().Load(userId);
+                }
+                catch (Exception ex)
+                {
+                    context.RequestServices.GetRequiredService<ILogger<CurrentUserService>>()
+                        .LogError(ex, "Could not load the signed-in user");
+                    state = SessionState.Error;
+                }
+            }
         }
     }
 
+    var refuse = SessionGate.Decide(authenticated, sid, state, user);
+    if (refuse == StatusCodes.Status503ServiceUnavailable)
+    {
+        context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+        await context.Response.WriteAsJsonAsync(new
+        {
+            code = "TRY_AGAIN",
+            message = "The server cannot reach the database right now. Try again in a moment."
+        });
+        return;
+    }
+    if (refuse != null)
+    {
+        context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+        await context.Response.WriteAsJsonAsync(new
+        {
+            code = "SESSION_ENDED",
+            message = "Your session was ended. Please sign in again."
+        });
+        return;
+    }
+
+    context.Items["LiveUser"] = user;
     await next();
 });
 

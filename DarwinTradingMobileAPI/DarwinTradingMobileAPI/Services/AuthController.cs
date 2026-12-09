@@ -80,17 +80,24 @@ public class AuthController : ControllerBase
             device,
             HttpContext.Connection.RemoteIpAddress?.MapToIPv4().ToString());
 
+        // A token without a recorded session could never be ended from User Monitoring: refuse instead.
+        if (sessionId == null)
+        {
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, new
+            {
+                code = "TRY_AGAIN",
+                message = "Could not start your session. Try again in a moment."
+            });
+        }
+
+        // The role here is only for the app's display: every request reads the live role from the database.
         var claims = new List<Claim>
         {
             new Claim(ClaimTypes.NameIdentifier, result.UserId.ToString()),
             new Claim(ClaimTypes.Name, result.Username),
-            new Claim(ClaimTypes.Role, result.Role)
+            new Claim(ClaimTypes.Role, result.Role),
+            new Claim("msid", sessionId)
         };
-
-        if (sessionId != null)
-        {
-            claims.Add(new Claim("msid", sessionId));
-        }
 
         var key = new SymmetricSecurityKey(
             Encoding.UTF8.GetBytes(jwtKey));

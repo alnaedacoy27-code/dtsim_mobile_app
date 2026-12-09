@@ -8,7 +8,7 @@ namespace DarwinTradingMobileAPI.Controllers;
 [ApiController]
 [Authorize]
 [Route("api/[controller]")]
-public class ProductsController : ControllerBase
+public class ProductsController : AppControllerBase
 {
     private readonly AuthService _service;
     private readonly ProductService _products;
@@ -189,43 +189,4 @@ public class ProductsController : ControllerBase
         _ => StatusCode(500, new { message = "Something went wrong. Check the API logs." })
     };
 
-    private IActionResult NoAccess() =>
-        StatusCode(StatusCodes.Status403Forbidden, new
-        {
-            code = "NO_ACCESS",
-            message = "You don't have access to this feature."
-        });
-
-    private int CurrentUserId()
-    {
-        var idText =
-            User.FindFirstValue(ClaimTypes.NameIdentifier)
-            ?? User.FindFirstValue("nameid")
-            ?? User.FindFirstValue("sub");
-
-        return int.TryParse(idText, out var id) ? id : 0;
-    }
-
-    // Checked on every request, so a permission change in the main system
-    // takes effect without waiting for the token to expire.
-    private bool HasAccess(string module)
-    {
-        // Depending on the .NET JWT handler, claim names are either the long
-        // ClaimTypes URIs or the short JWT names, so accept both.
-        var role =
-            User.FindFirstValue(ClaimTypes.Role)
-            ?? User.FindFirstValue("role")
-            ?? "";
-
-        var userId = CurrentUserId();
-        if (userId <= 0) return false;
-
-        var permissions = _service.GetPermissions(userId, role);
-
-        // The phone app permission is checked on every request too, so taking it away
-        // in Permission Maintenance stops a phone that is already signed in.
-        if (!MobileAccess.CanUseApp(permissions, role)) return false;
-
-        return permissions.TryGetValue(module, out var allowed) && allowed;
-    }
 }
