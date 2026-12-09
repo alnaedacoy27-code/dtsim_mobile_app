@@ -11,15 +11,35 @@ final ValueNotifier<int> deliveriesChanged = ValueNotifier<int>(0);
 /// Bumped when suppliers are added or edited (on the phone or the desktop).
 final ValueNotifier<int> suppliersChanged = ValueNotifier<int>(0);
 
-/// Asks the server every few seconds whether anything changed (for example
-/// something done on the desktop) and tells the screens to reload only then.
+/// Which notifiers to bump for the tables that changed ('*' = everything, after a restore).
+/// Returns a subset of {'products', 'deliveries', 'suppliers'}.
+Set<String> notifiersFor(List<String> modules) {
+  final out = <String>{};
+  for (final m in modules) {
+    switch (m) {
+      case '*':
+        out.addAll(const {'products', 'deliveries', 'suppliers'});
+      case 'products':
+      case 'categories':
+      case 'supplier_returns':
+        out.add('products');
+      case 'deliveries':
+      case 'delivery_items':
+        out.add('deliveries');
+      case 'suppliers':
+        out.add('suppliers');
+    }
+  }
+  return out;
+}
+
+/// Asks the server every few seconds which tables changed (the same change feed the
+/// desktop uses) and tells the screens to reload only then.
 class LiveSync {
   static const _interval = Duration(seconds: 5);
 
   static Timer? _timer;
-  static String? _products;
-  static String? _deliveries;
-  static String? _suppliers;
+  static int? _since;
   static bool _busy = false;
   static VoidCallback? _onSessionExpired;
 
@@ -30,8 +50,8 @@ class LiveSync {
     _timer = Timer.periodic(_interval, (_) => _poll());
   }
 
-  /// Pause (app in the background). Keeps the last stamp so changes that
-  /// happened meanwhile are noticed when polling resumes.
+  /// Pause (app in the background). Keeps the last position in the feed so
+  /// changes that happened meanwhile are noticed when polling resumes.
   static void stop() {
     _timer?.cancel();
     _timer = null;
@@ -40,27 +60,28 @@ class LiveSync {
   /// Stop and forget everything (sign out).
   static void reset() {
     stop();
-    _products = null;
-    _deliveries = null;
-    _suppliers = null;
+    _since = null;
   }
 
   static Future<void> _poll() async {
     if (_busy) return;
     _busy = true;
     try {
-      final data = await ApiService.getJson('/api/Live/stamp') as Map;
-      final p = data['products']?.toString();
-      final d = data['deliveries']?.toString();
-      final s = data['suppliers']?.toString();
+      final data =
+          await ApiService.getJson('/api/Live/changes?since=${_since ?? -1}') as Map;
 
-      if (_products != null && p != _products) productsChanged.value++;
-      if (_deliveries != null && d != _deliveries) deliveriesChanged.value++;
-      if (_suppliers != null && s != _suppliers) suppliersChanged.value++;
+      if (_since != null) {
+        final modules = ((data['modules'] as List?) ?? const [])
+            .map((m) => m.toString())
+            .toList();
+        final bump = notifiersFor(modules);
+        if (bump.contains('products')) productsChanged.value++;
+        if (bump.contains('deliveries')) deliveriesChanged.value++;
+        if (bump.contains('suppliers')) suppliersChanged.value++;
+      }
 
-      _products = p;
-      _deliveries = d;
-      _suppliers = s;
+      final top = data['top'];
+      if (top is num) _since = top.toInt();
     } on SessionExpiredException {
       stop();
       _onSessionExpired?.call();
