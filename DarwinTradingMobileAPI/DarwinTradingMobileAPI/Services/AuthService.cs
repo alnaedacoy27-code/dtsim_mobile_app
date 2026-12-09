@@ -750,8 +750,8 @@ public class AuthService
                    (SELECT COUNT(*) FROM delivery_items i WHERE i.delivery_id = d.id) AS item_count
             FROM deliveries d
             INNER JOIN suppliers s ON s.id = d.supplier_id
-            WHERE 1 = 1
-            """;
+            WHERE d.status <> 'checking'
+            """;  // 'checking' = a delivery from a purchase order, still being checked on the laptop
         if (filter == "draft") sql += "\nAND d.status = 'draft'";
         if (filter == "sent") sql += "\nAND d.status = 'sent'";
         sql += "\nORDER BY (d.status = 'draft') DESC, d.id DESC LIMIT 300";
