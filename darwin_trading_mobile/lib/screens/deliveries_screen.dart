@@ -9,14 +9,45 @@ import 'products_screen.dart' show formatMoney;
 // deliveriesChanged now lives in live_sync.dart (re-exported so existing imports keep working)
 export '../services/live_sync.dart' show deliveriesChanged;
 
-/// Opens the "new draft" sheet, then the batch itself. Used by the Deliveries
-/// tab and by the dashboard's quick action.
+/// Asks whether the delivery comes with a purchase order (made on the desktop),
+/// opens the matching sheet, then the batch itself. Used by the Deliveries tab
+/// and by the dashboard's quick action.
 Future<void> createDeliveryDraft(BuildContext context) async {
+  final fromOrder = await showModalBottomSheet<bool>(
+    context: context,
+    showDragHandle: true,
+    builder: (ctx) => SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          const Padding(
+            padding: EdgeInsets.fromLTRB(8, 0, 8, 10),
+            child: Text('New delivery',
+                style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: Color(0xFF181C20))),
+          ),
+          ListTile(
+            leading: const Icon(Icons.receipt_long_outlined),
+            title: const Text('From a purchase order', style: TextStyle(fontWeight: FontWeight.w700)),
+            subtitle: const Text('The items and costs come from the order. Check what arrived.'),
+            onTap: () => Navigator.pop(ctx, true),
+          ),
+          ListTile(
+            leading: const Icon(Icons.edit_note_outlined),
+            title: const Text('Without an order', style: TextStyle(fontWeight: FontWeight.w700)),
+            subtitle: const Text('Choose the supplier and add the items yourself.'),
+            onTap: () => Navigator.pop(ctx, false),
+          ),
+        ]),
+      ),
+    ),
+  );
+  if (fromOrder == null || !context.mounted) return;
+
   final id = await showModalBottomSheet<int>(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,
-    builder: (_) => const _NewDraftSheet(),
+    builder: (_) => fromOrder ? const _FromOrderSheet() : const _NewDraftSheet(),
   );
   if (id == null || !context.mounted) return;
 
@@ -120,7 +151,7 @@ class _DeliveriesScreenState extends State<DeliveriesScreen> {
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => createDeliveryDraft(context),
         icon: const Icon(Icons.add),
-        label: const Text('New draft'),
+        label: const Text('New delivery'),
       ),
       body: Column(
         children: [
@@ -201,7 +232,7 @@ class _DeliveriesScreenState extends State<DeliveriesScreen> {
                           color: Color(0xFF526579)),
                     ),
                     const SizedBox(height: 5),
-                    const Text('Tap “New draft” to record an incoming delivery.',
+                    const Text('Tap “New delivery” to record an incoming delivery.',
                         style:
                             TextStyle(color: Color(0xFF8290A0), fontSize: 12)),
                   ]),
@@ -218,7 +249,11 @@ class _DeliveriesScreenState extends State<DeliveriesScreen> {
   }
 
   Widget _batchCard(DeliveryBatch b) {
-    final color = b.isDraft ? const Color(0xFFD58A20) : const Color(0xFF159477);
+    final color = b.isChecking
+        ? const Color(0xFF2B6CB0)
+        : b.isDraft
+            ? const Color(0xFFD58A20)
+            : const Color(0xFF159477);
 
     return Card(
       child: ListTile(
@@ -231,7 +266,7 @@ class _DeliveriesScreenState extends State<DeliveriesScreen> {
         title: Text(b.companyName,
             style: const TextStyle(fontWeight: FontWeight.w700)),
         subtitle: Text(
-          '${b.batchNo}  ·  ${fmtDate(b.deliveryDate)}\n'
+          '${b.batchNo}${b.poNo.isEmpty ? '' : '  ·  ${b.poNo}'}  ·  ${fmtDate(b.deliveryDate)}\n'
           '${b.itemCount} item${b.itemCount == 1 ? '' : 's'}  ·  ₱${formatMoney(b.totalCost)}',
         ),
         isThreeLine: true,
@@ -241,7 +276,7 @@ class _DeliveriesScreenState extends State<DeliveriesScreen> {
             color: color.withAlpha(30),
             borderRadius: BorderRadius.circular(20),
           ),
-          child: Text(b.isDraft ? 'DRAFT' : 'SENT',
+          child: Text(b.isChecking ? 'CHECKING' : b.isDraft ? 'DRAFT' : 'SENT',
               style: TextStyle(
                   color: color, fontSize: 10, fontWeight: FontWeight.w800)),
         ),
@@ -439,6 +474,196 @@ class _NewDraftSheetState extends State<_NewDraftSheet> {
             ),
           ],
         ],
+      ),
+    );
+  }
+}
+// ---------------------------------------------------------------------------
+// From a purchase order: pick an order sent on the desktop and a delivery date.
+// The server fills in every item still owed, with the ordered quantity and cost.
+// ---------------------------------------------------------------------------
+class _FromOrderSheet extends StatefulWidget {
+  const _FromOrderSheet();
+  @override
+  State<_FromOrderSheet> createState() => _FromOrderSheetState();
+}
+
+class _FromOrderSheetState extends State<_FromOrderSheet> {
+  List<OrderToReceive> _orders = [];
+  bool _loading = true;
+  bool _saving = false;
+  String? _error;
+  DateTime _date = DateTime.now();
+
+  @override
+  void initState() {
+    super.initState();
+    _loadOrders();
+  }
+
+  Future<void> _loadOrders() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final data = await ApiService.getJson('/api/Deliveries/orders');
+      if (!mounted) return;
+      setState(() {
+        _orders = (data as List)
+            .map((e) => OrderToReceive.fromJson((e as Map).cast<String, dynamic>()))
+            .toList();
+        _loading = false;
+      });
+    } on SessionExpiredException {
+      if (mounted) {
+        Navigator.pop(context);
+        handleSessionExpired(context);
+      }
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = e.message;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = 'Something went wrong. Please try again.';
+      });
+    }
+  }
+
+  Future<void> _pickDate() async {
+    final now = DateTime.now();
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _date,
+      firstDate: DateTime(now.year - 2),
+      lastDate: DateTime(now.year, now.month, now.day), // no future dates
+    );
+    if (picked != null) setState(() => _date = picked);
+  }
+
+  Future<void> _start(OrderToReceive o) async {
+    if (o.checkingBatch != null) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('${o.checkingBatch} from this order is already being checked. '
+              'Open it from the Deliveries list, or delete it first.')));
+      return;
+    }
+    setState(() => _saving = true);
+    try {
+      final data = await ApiService.postJson('/api/Deliveries/from-order', {
+        'purchaseOrderId': o.id,
+        'deliveryDate': DateTime(_date.year, _date.month, _date.day).toIso8601String(),
+      });
+      final id = ((data as Map)['id'] as num).toInt();
+      if (mounted) Navigator.pop(context, id);
+    } on SessionExpiredException {
+      if (mounted) {
+        Navigator.pop(context);
+        handleSessionExpired(context);
+      }
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+      _loadOrders();
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Something went wrong. Please try again.')));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final maxHeight = MediaQuery.of(context).size.height * 0.75;
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxHeight: maxHeight),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text('Delivery from a purchase order',
+                style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: Color(0xFF181C20))),
+            const SizedBox(height: 4),
+            const Text('Orders are made and sent on the desktop. Choose the one this delivery is for.',
+                style: TextStyle(color: Color(0xFF718096), fontSize: 13)),
+            const SizedBox(height: 14),
+            InkWell(
+              onTap: _saving ? null : _pickDate,
+              child: InputDecorator(
+                decoration: const InputDecoration(
+                  labelText: 'Delivery date',
+                  prefixIcon: Icon(Icons.event_outlined),
+                ),
+                child: Text(fmtDate(_date)),
+              ),
+            ),
+            const SizedBox(height: 12),
+            if (_loading)
+              const Padding(
+                padding: EdgeInsets.all(24),
+                child: Center(child: CircularProgressIndicator()),
+              )
+            else if (_error != null)
+              Column(children: [
+                Text(_error!, textAlign: TextAlign.center),
+                const SizedBox(height: 10),
+                OutlinedButton.icon(
+                  onPressed: _loadOrders,
+                  icon: const Icon(Icons.refresh),
+                  label: const Text('Try again'),
+                ),
+              ])
+            else if (_orders.isEmpty)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 16),
+                child: Text(
+                  'No orders are waiting for a delivery. Send a purchase order to the supplier on the desktop first.',
+                  textAlign: TextAlign.center,
+                ),
+              )
+            else
+              Flexible(
+                child: ListView.builder(
+                  shrinkWrap: true,
+                  itemCount: _orders.length,
+                  itemBuilder: (_, i) {
+                    final o = _orders[i];
+                    final state = o.checkingBatch != null
+                        ? 'Being checked (${o.checkingBatch})'
+                        : o.gotAny
+                            ? 'Partly received'
+                            : 'Sent';
+                    return Card(
+                      child: ListTile(
+                        enabled: !_saving,
+                        onTap: () => _start(o),
+                        title: Text('${o.poNo}  ·  ${o.companyName}',
+                            style: const TextStyle(fontWeight: FontWeight.w700)),
+                        subtitle: Text(
+                          'Ordered ${fmtDate(o.orderDate)}'
+                          '${o.expectedDate == null ? '' : '  ·  expected ${fmtDate(o.expectedDate!)}'}\n'
+                          '${o.owedCount} of ${o.itemCount} item${o.itemCount == 1 ? '' : 's'} still owed  ·  $state',
+                        ),
+                        isThreeLine: true,
+                        trailing: _saving
+                            ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                            : const Icon(Icons.chevron_right),
+                      ),
+                    );
+                  },
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }

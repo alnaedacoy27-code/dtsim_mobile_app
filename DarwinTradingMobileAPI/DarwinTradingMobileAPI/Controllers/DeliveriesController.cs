@@ -40,6 +40,76 @@ public class DeliveriesController : AppControllerBase
         public string? ApproverPassword { get; set; }
     }
 
+    public class FromOrderRequest
+    {
+        public int PurchaseOrderId { get; set; }
+        public DateTime DeliveryDate { get; set; }
+    }
+
+    /// <summary>What was found when checking one line of a delivery from a purchase order (pieces / kilos).</summary>
+    public class CheckRequest
+    {
+        public decimal Arrived { get; set; }
+        public decimal Over { get; set; }
+        public decimal Damaged { get; set; }
+        public decimal Wrong { get; set; }
+        /// <summary>Per pack for a pack line, otherwise per piece / kilo.</summary>
+        public decimal EnteredCost { get; set; }
+        public decimal Price { get; set; }
+        public bool CostChangeConfirmed { get; set; }
+        public string? ApproverUsername { get; set; }
+        public string? ApproverPassword { get; set; }
+    }
+
+    // ---------------- purchase orders (made and sent on the desktop) ----------------
+    // GET api/Deliveries/orders   (sent orders with items still to come)
+    [HttpGet("orders")]
+    public IActionResult GetOrdersToReceive()
+    {
+        if (!HasAccess("delivery")) return NoAccess();
+        return Ok(_service.GetOrdersToReceive());
+    }
+
+    // POST api/Deliveries/from-order   { purchaseOrderId, deliveryDate }
+    [HttpPost("from-order")]
+    public IActionResult CreateFromOrder([FromBody] FromOrderRequest request)
+    {
+        if (!HasAccess("delivery")) return NoAccess();
+
+        var outcome = _service.CreateBatchFromOrder(request.PurchaseOrderId, request.DeliveryDate, CurrentUserId());
+        return outcome.Result switch
+        {
+            BatchResult.Ok => Ok(new { id = outcome.Id, batchNo = outcome.BatchNo }),
+            BatchResult.AlreadyChecking => Conflict(new
+            {
+                code = "ALREADY_CHECKING",
+                message = "A delivery from this order is already being checked (" + outcome.BatchNo +
+                          "). Finish or delete it first."
+            }),
+            BatchResult.Empty => BadRequest(new { message = "Nothing is owed on this order any more." }),
+            BatchResult.NotFound => NotFound(new { message = "This order no longer exists." }),
+            _ => Problem(outcome.Result)
+        };
+    }
+
+    // PUT api/Deliveries/5/items/9/check
+    [HttpPut("{id:int}/items/{itemId:int}/check")]
+    public IActionResult CheckItem(int id, int itemId, [FromBody] CheckRequest r)
+    {
+        if (!HasAccess("delivery")) return NoAccess();
+
+        var approval = Approve(r.CostChangeConfirmed, r.ApproverUsername, r.ApproverPassword, out var approver);
+        if (approval != null) return approval;
+
+        var outcome = _service.CheckDeliveryLine(id, itemId, r.Arrived, r.Over, r.Damaged, r.Wrong,
+            r.EnteredCost, r.Price, r.CostChangeConfirmed, CurrentUserId(), approver);
+        if (outcome.Result == BatchResult.Ok) return Ok(new { message = "Saved." });
+        if (outcome.Result == BatchResult.Invalid && outcome.Problem != null) return BadRequest(new { message = outcome.Problem });
+        if (outcome.Result == BatchResult.NotDraft)
+            return Conflict(new { message = "This delivery was already sent to inventory." });
+        return Problem(outcome.Result);
+    }
+
     // ---------------- suppliers ----------------
     // GET api/Deliveries/suppliers
     [HttpGet("suppliers")]
@@ -125,23 +195,8 @@ public class DeliveriesController : AppControllerBase
     {
         if (!HasAccess("delivery")) return NoAccess();
 
-        // Who approves a supplier price change: the signed-in user when they are an Admin or the Superadmin
-        // (role read live from the database), otherwise an Admin whose login came with the request.
-        string? approver = null;
-        if (r.CostChangeConfirmed)
-        {
-            if (PriceApproval.IsApproverRole(Me?.Role))
-            {
-                approver = _service.GetFullName(CurrentUserId());
-            }
-            else if (!string.IsNullOrEmpty(r.ApproverUsername))
-            {
-                var check = _service.VerifySupervisor(r.ApproverUsername, r.ApproverPassword, CurrentUserId());
-                if (!check.Approved)
-                    return StatusCode(StatusCodes.Status403Forbidden, new { code = "APPROVAL_FAILED", message = check.Message });
-                approver = check.ApproverName;
-            }
-        }
+        var approval = Approve(r.CostChangeConfirmed, r.ApproverUsername, r.ApproverPassword, out var approver);
+        if (approval != null) return approval;
 
         var result = _service.SaveDeliveryItem(
             id, r.ProductId, r.Quantity, r.CostMode, r.PackSize,
@@ -171,6 +226,28 @@ public class DeliveriesController : AppControllerBase
     }
 
     // ---------------- helpers ----------------
+    /// <summary>
+    /// Who approves a supplier price change: the signed-in user when they are an Admin or the Superadmin (role read live
+    /// from the database), otherwise an Admin whose login came with the request. Returns the answer to send when that
+    /// login is wrong, otherwise null (approver is null when nobody approved).
+    /// </summary>
+    private IActionResult? Approve(bool confirmed, string? username, string? password, out string? approver)
+    {
+        approver = null;
+        if (!confirmed) return null;
+        if (PriceApproval.IsApproverRole(Me?.Role))
+        {
+            approver = _service.GetFullName(CurrentUserId());
+            return null;
+        }
+        if (string.IsNullOrEmpty(username)) return null;
+        var check = _service.VerifySupervisor(username, password, CurrentUserId());
+        if (!check.Approved)
+            return StatusCode(StatusCodes.Status403Forbidden, new { code = "APPROVAL_FAILED", message = check.Message });
+        approver = check.ApproverName;
+        return null;
+    }
+
     private IActionResult Problem(BatchResult result)
     {
         return result switch
@@ -182,6 +259,9 @@ public class DeliveriesController : AppControllerBase
             BatchResult.Invalid => BadRequest(new { message = "Check the quantity, cost and selling price." }),
             BatchResult.PriceLocked => Conflict(new { code = "PRICE_LOCKED", message = "The supplier's cost price for this item is locked." }),
             BatchResult.ApprovalNeeded => StatusCode(StatusCodes.Status403Forbidden, new { code = "APPROVAL_NEEDED", message = "An Admin or the Superadmin must approve this price change." }),
+            BatchResult.OnOrder => Conflict(new { code = "ON_ORDER", message = "This item is on the order: check its line instead of adding it again." }),
+            BatchResult.OrderClosed => Conflict(new { message = "The purchase order was closed or cancelled on the desktop." }),
+            BatchResult.NoPrice => BadRequest(new { message = "An item has no selling price yet. Check it and type its selling price." }),
             _ => StatusCode(500, new { message = "Something went wrong. Check the API logs." })
         };
     }

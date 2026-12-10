@@ -25,6 +25,8 @@ Set<String> notifiersFor(List<String> modules) {
         out.add('products');
       case 'deliveries':
       case 'delivery_items':
+      case 'purchase_orders': // orders to receive (sent, closed or cancelled on the desktop)
+      case 'purchase_order_items':
         out.add('deliveries');
       case 'suppliers':
         out.add('suppliers');

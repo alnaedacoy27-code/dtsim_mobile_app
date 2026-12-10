@@ -8,6 +8,9 @@ void main() {
   test('delivery items and categories', () {
     expect(notifiersFor(['delivery_items', 'categories']), {'deliveries', 'products'});
   });
+  test('purchase orders refresh the deliveries', () {
+    expect(notifiersFor(['purchase_orders']), {'deliveries'});
+  });
   test('everything after a restore', () {
     expect(notifiersFor(['*']), {'products', 'deliveries', 'suppliers'});
   });

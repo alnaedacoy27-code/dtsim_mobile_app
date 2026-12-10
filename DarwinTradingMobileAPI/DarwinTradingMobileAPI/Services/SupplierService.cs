@@ -121,7 +121,7 @@ public class SupplierService
         using (var cmd = new MySqlCommand("""
             SELECT d.id, d.batch_no, d.delivery_date, d.status,
                    (SELECT COUNT(*) FROM delivery_items i WHERE i.delivery_id = d.id) AS items
-            FROM deliveries d WHERE d.supplier_id = @id AND d.status <> 'checking'
+            FROM deliveries d WHERE d.supplier_id = @id
             ORDER BY d.delivery_date DESC, d.id DESC LIMIT 5
             """, c))
         {
