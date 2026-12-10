@@ -608,9 +608,15 @@ class _ItemSheetState extends State<_ItemSheet> {
   LastPrice? _last;
 
   /// Like the desktop: the cost is locked to what this supplier charged last
-  /// time, until the user says the supplier really changed its price.
+  /// time, until the user says the supplier really changed its price. Saving a
+  /// changed cost then needs an Admin's or the Superadmin's approval (the
+  /// server asks for it when the signed-in user is not one).
   bool _unlocked = false;
   bool get _locked => _last != null && !_unlocked;
+
+  /// This line already has a different cost, approved when it was saved: it
+  /// stays as it is (locked) until it is unlocked and approved again.
+  bool _keptApproved = false;
 
   @override
   void initState() {
@@ -681,8 +687,8 @@ class _ItemSheetState extends State<_ItemSheet> {
           _cost.text = _num(last.enteredCost);
           if (last.sellingPrice > 0) _price.text = _num(last.sellingPrice);
         } else if ((e.costPrice - last.costPrice).abs() > 0.00005) {
-          // this line was already saved with a changed price
-          _unlocked = true;
+          // this line was already saved with an approved changed price
+          _keptApproved = true;
         }
       });
     } catch (_) {
@@ -697,7 +703,7 @@ class _ItemSheetState extends State<_ItemSheet> {
         title: const Text("Supplier's price changed?"),
         content: const Text(
             'Only unlock the cost if the supplier really changed its price. '
-            'The change is recorded in the audit trail with your name.'),
+            'An Admin or the Superadmin must approve it, and it is recorded in the audit trail.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
           FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Unlock cost')),
@@ -749,7 +755,49 @@ class _ItemSheetState extends State<_ItemSheet> {
     return null;
   }
 
-  Future<void> _save({bool confirmed = false, bool lowPriceOk = false}) async {
+  /// Asks for an Admin's or the Superadmin's login to approve the price change.
+  /// Returns null when cancelled. [problem] is shown when the last try failed.
+  Future<({String username, String password})?> _askApproval(String? problem) {
+    final user = TextEditingController();
+    final pass = TextEditingController();
+    return showDialog<({String username, String password})>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Admin approval'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          const Text('An Admin or the Superadmin must approve this supplier price change.'),
+          if (problem != null) ...[
+            const SizedBox(height: 8),
+            Text(problem, style: const TextStyle(color: Color(0xFFC53030))),
+          ],
+          const SizedBox(height: 8),
+          TextField(
+            controller: user,
+            autofocus: true,
+            decoration: const InputDecoration(labelText: "Admin's username"),
+          ),
+          TextField(
+            controller: pass,
+            obscureText: true,
+            decoration: const InputDecoration(labelText: "Admin's password"),
+          ),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, (username: user.text.trim(), password: pass.text)),
+            child: const Text('Approve'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _save({
+    bool confirmed = false,
+    bool lowPriceOk = false,
+    ({String username, String password})? approval,
+  }) async {
     final problem = _validate();
     if (problem != null) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(problem)));
@@ -783,6 +831,8 @@ class _ItemSheetState extends State<_ItemSheet> {
         'enteredCost': _c,
         'price': _p,
         'costChangeConfirmed': confirmed || _unlocked,
+        if (approval != null) 'approverUsername': approval.username,
+        if (approval != null) 'approverPassword': approval.password,
       });
       if (mounted) Navigator.pop(context, true);
     } on SessionExpiredException {
@@ -818,6 +868,13 @@ class _ItemSheetState extends State<_ItemSheet> {
           ),
         );
         if (ok == true && mounted) _save(confirmed: true, lowPriceOk: true);
+        return;
+      }
+
+      if (e.code == 'APPROVAL_NEEDED' || e.code == 'APPROVAL_FAILED') {
+        // The signed-in user is not an Admin: ask one to approve, then save again.
+        final login = await _askApproval(e.code == 'APPROVAL_FAILED' ? e.message : null);
+        if (login != null && mounted) _save(confirmed: true, lowPriceOk: true, approval: login);
         return;
       }
 
@@ -857,12 +914,15 @@ class _ItemSheetState extends State<_ItemSheet> {
     if (last == null) {
       lockText = 'First delivery of this item from this supplier: '
           'enter its cost (${_kilo ? 'per kilo, or per sack' : 'per piece, or per pack / box'}).';
+    } else if (_locked && _keptApproved) {
+      lockText = 'Cost is locked at the price already approved for this batch. '
+          'This supplier charged ${_lastText(last)} before (${last.batchNo}).';
     } else if (_locked) {
       lockText = 'Cost is locked at ${_lastText(last)}: '
           'what this supplier charged (${last.batchNo}).';
     } else {
       lockText = 'Cost unlocked. This supplier charged ${_lastText(last)} before. '
-          'A change is recorded in the audit trail.';
+          'An Admin must approve the change; it is recorded in the audit trail.';
     }
 
     return SingleChildScrollView(

@@ -18,7 +18,9 @@ public enum BatchResult
     /// <summary>Quantity or price missing / zero.</summary>
     Invalid,
     /// <summary>The supplier's cost price for the item is locked.</summary>
-    PriceLocked
+    PriceLocked,
+    /// <summary>A supplier price change needs an Admin's or the Superadmin's approval.</summary>
+    ApprovalNeeded
 }
 
 public class AuthService
@@ -195,6 +197,98 @@ public class AuthService
             {
                 Message = "Unable to connect to the database."
             };
+        }
+    }
+
+    public record ApprovalResult(bool Approved, string Message, string ApproverName = "");
+
+    /// <summary>The user's full name, for the audit trail ("" when not found).</summary>
+    public string GetFullName(int userId)
+    {
+        using var c = OpenDb();
+        return Scal(c, null, "SELECT full_name FROM users WHERE id = @id", ("@id", userId)) as string ?? "";
+    }
+
+    /// <summary>
+    /// Checks an Admin's or the Superadmin's login to approve a supplier price change (it does NOT sign them in).
+    /// The same as the desktop's SupervisorAuth.Verify: a wrong password counts toward the same growing wait
+    /// as signing in, and the answer never tells whether a username exists.
+    /// </summary>
+    public ApprovalResult VerifySupervisor(string? username, string? password, int requestedBy)
+    {
+        username = (username ?? "").Trim();
+        if (username.Length == 0 || string.IsNullOrEmpty(password))
+            return new ApprovalResult(false, "Enter the Admin's username and password.");
+
+        using var c = OpenDb();
+        using var cmd = MakeCmd(c, null, """
+            SELECT id, username, password_hash, full_name, role, is_active, is_locked,
+                   COALESCE(locked_until > NOW(), 0) AS temp_locked
+            FROM users WHERE username = @u
+            """, new (string, object?)[] { ("@u", username) });
+        using var r = cmd.ExecuteReader();
+        if (!r.Read())
+        {
+            r.Close();
+            AuditApproval(c, requestedBy, "OVERRIDE_FAILED", "Unknown approver username: " + username);
+            return new ApprovalResult(false, "Invalid username or password.");
+        }
+
+        int id = Convert.ToInt32(r["id"]);
+        string realUsername = r["username"].ToString()!;
+        string hash = r["password_hash"].ToString()!;
+        string fullName = r["full_name"].ToString()!;
+        string role = r["role"].ToString()!;
+        bool isSuper = MobileAccess.IsSuperadmin(role);
+        bool isActive = Convert.ToInt32(r["is_active"]) != 0;
+        bool isLocked = Convert.ToInt32(r["is_locked"]) != 0;
+        bool tempLocked = Convert.ToInt32(r["temp_locked"]) != 0;
+        r.Close();
+
+        // nothing about the account is said before the password is right (the same as signing in)
+        if (tempLocked)
+        {
+            AuditApproval(c, requestedBy, "OVERRIDE_FAILED", "Approval tried during the wait after wrong passwords for '" + realUsername + "'");
+            return new ApprovalResult(false, "Invalid username or password.");
+        }
+
+        if (!PasswordHasher.Verify(password, hash))
+        {
+            // the same count and growing wait as signing in (1, 5, 10, 30 minutes, then 1 hour)
+            string wait = UnlockRules.WaitSecondsSql("failed_attempts");
+            Exec(c, null, $"""
+                UPDATE users SET
+                    failed_attempts = failed_attempts + 1,
+                    locked_until = IF({wait} > 0, DATE_ADD(NOW(), INTERVAL {wait} SECOND), locked_until)
+                WHERE id = @id
+                """, ("@id", id));
+            AuditApproval(c, requestedBy, "OVERRIDE_FAILED", "Wrong password while approving a supplier price change for '" + realUsername + "'");
+            return new ApprovalResult(false, "Invalid username or password.");
+        }
+
+        if (!isActive) return new ApprovalResult(false, "This account is disabled.");
+        if (!isSuper && isLocked) return new ApprovalResult(false, "This account is locked.");
+        if (!PriceApproval.IsApproverRole(role))
+            return new ApprovalResult(false, "Only an Admin or the Superadmin can approve a supplier price change.");
+
+        Exec(c, null, "UPDATE users SET failed_attempts = 0, locked_until = NULL WHERE id = @id", ("@id", id));
+        return new ApprovalResult(true, "", fullName);
+    }
+
+    private static void AuditApproval(MySqlConnection c, int requestedBy, string action, string description)
+    {
+        try
+        {
+            var who = Scal(c, null, "SELECT username FROM users WHERE id = @id", ("@id", requestedBy)) as string;
+            Exec(c, null, """
+                INSERT INTO audit_trail (user_id, username, action, module, description, device_name)
+                VALUES (@uid, @un, @a, 'Delivery', @d, 'Mobile API')
+                """,
+                ("@uid", requestedBy > 0 ? (object)requestedBy : null), ("@un", who), ("@a", action), ("@d", description));
+        }
+        catch
+        {
+            // Audit logging must not break the request.
         }
     }
 
@@ -989,8 +1083,9 @@ public class AuthService
     // Same rules as the desktop DeliveryRepository.SaveItem.
     public BatchResult SaveDeliveryItem(
         int batchId, int productId, decimal quantity, string costMode, decimal packSize,
-        decimal enteredCost, decimal price, bool costChangeConfirmed, int userId)
+        decimal enteredCost, decimal price, bool costChangeConfirmed, int userId, string? approverName = null)
     {
+        // approverName: the Admin or Superadmin who approved a supplier price change (null when nobody did)
         bool byPack = costMode == "pack";
         if (!byPack) packSize = 1m;
 
@@ -1030,6 +1125,7 @@ public class AuthService
 
         LastPriceDto? last;
         string batchNo;
+        bool approved = false;
 
         using (var c = OpenDb())
         using (var tx = c.BeginTransaction())
@@ -1042,19 +1138,39 @@ public class AuthService
                     return BatchExists(c, batchId) ? BatchResult.NotDraft : BatchResult.NotFound;
                 }
 
-                // the cost is locked to what this supplier charged last time (per piece),
-                // unless the change was confirmed
+                // the cost is locked to what this supplier charged last time (per piece). A different cost
+                // needs the change confirmed AND approved by an Admin or the Superadmin, unless it is the cost
+                // this line already has (approved when it was saved).
                 last = ReadLastPrice(c, tx, batchId, productId);
-                if (!costChangeConfirmed && last != null &&
-                    Math.Abs(unitCost - last.CostPrice) > 0.00005m)
+
+                object? existing = null;
+                decimal? keptCost = null;
+                using (var ecmd = MakeCmd(c, tx,
+                    "SELECT id, cost_price FROM delivery_items WHERE delivery_id = @b AND product_id = @p LIMIT 1",
+                    new (string, object?)[] { ("@b", batchId), ("@p", productId) }))
+                using (var er = ecmd.ExecuteReader())
                 {
-                    tx.Rollback();
-                    return BatchResult.PriceLocked;
+                    if (er.Read())
+                    {
+                        existing = er["id"];
+                        keptCost = Convert.ToDecimal(er["cost_price"]);
+                    }
                 }
 
-                var existing = Scal(c, tx,
-                    "SELECT id FROM delivery_items WHERE delivery_id = @b AND product_id = @p LIMIT 1",
-                    ("@b", batchId), ("@p", productId));
+                if (PriceApproval.NeedsApproval(unitCost, last?.CostPrice, keptCost))
+                {
+                    if (!costChangeConfirmed)
+                    {
+                        tx.Rollback();
+                        return BatchResult.PriceLocked;
+                    }
+                    if (string.IsNullOrEmpty(approverName))
+                    {
+                        tx.Rollback();
+                        return BatchResult.ApprovalNeeded;
+                    }
+                    approved = true;
+                }
 
                 if (existing != null)
                 {
@@ -1092,13 +1208,13 @@ public class AuthService
             }
         }
 
-        // a confirmed supplier price change is recorded in the audit trail
-        if (costChangeConfirmed && last != null && Math.Abs(unitCost - last.CostPrice) > 0.00005m)
+        // an approved supplier price change is recorded in the audit trail
+        if (approved && last != null)
         {
             AuditDelivery(userId, "PRICE_CHANGE",
                 "Supplier price changed from " + last.CompanyName + " for product id " + productId +
                 ": " + last.CostPrice.ToString("0.####") + " to " + unitCost.ToString("0.####") +
-                (kilo ? " per kg" : " per piece") + " (batch " + batchNo + ", mobile app)");
+                (kilo ? " per kg" : " per piece") + ", approved by " + approverName + " (batch " + batchNo + ", mobile app)");
         }
 
         return BatchResult.Ok;

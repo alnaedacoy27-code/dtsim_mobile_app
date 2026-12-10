@@ -35,6 +35,9 @@ public class DeliveriesController : AppControllerBase
         public decimal EnteredCost { get; set; }
         public decimal Price { get; set; }
         public bool CostChangeConfirmed { get; set; }
+        /// <summary>For a supplier price change by someone who is not an Admin: the approving Admin's login.</summary>
+        public string? ApproverUsername { get; set; }
+        public string? ApproverPassword { get; set; }
     }
 
     // ---------------- suppliers ----------------
@@ -122,9 +125,27 @@ public class DeliveriesController : AppControllerBase
     {
         if (!HasAccess("delivery")) return NoAccess();
 
+        // Who approves a supplier price change: the signed-in user when they are an Admin or the Superadmin
+        // (role read live from the database), otherwise an Admin whose login came with the request.
+        string? approver = null;
+        if (r.CostChangeConfirmed)
+        {
+            if (PriceApproval.IsApproverRole(Me?.Role))
+            {
+                approver = _service.GetFullName(CurrentUserId());
+            }
+            else if (!string.IsNullOrEmpty(r.ApproverUsername))
+            {
+                var check = _service.VerifySupervisor(r.ApproverUsername, r.ApproverPassword, CurrentUserId());
+                if (!check.Approved)
+                    return StatusCode(StatusCodes.Status403Forbidden, new { code = "APPROVAL_FAILED", message = check.Message });
+                approver = check.ApproverName;
+            }
+        }
+
         var result = _service.SaveDeliveryItem(
             id, r.ProductId, r.Quantity, r.CostMode, r.PackSize,
-            r.EnteredCost, r.Price, r.CostChangeConfirmed, CurrentUserId());
+            r.EnteredCost, r.Price, r.CostChangeConfirmed, CurrentUserId(), approver);
 
         return result == BatchResult.Ok ? Ok(new { message = "Saved." }) : Problem(result);
     }
@@ -160,6 +181,7 @@ public class DeliveriesController : AppControllerBase
             BatchResult.BadDate => BadRequest(new { message = "The delivery date cannot be in the future." }),
             BatchResult.Invalid => BadRequest(new { message = "Check the quantity, cost and selling price." }),
             BatchResult.PriceLocked => Conflict(new { code = "PRICE_LOCKED", message = "The supplier's cost price for this item is locked." }),
+            BatchResult.ApprovalNeeded => StatusCode(StatusCodes.Status403Forbidden, new { code = "APPROVAL_NEEDED", message = "An Admin or the Superadmin must approve this price change." }),
             _ => StatusCode(500, new { message = "Something went wrong. Check the API logs." })
         };
     }

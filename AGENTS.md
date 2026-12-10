@@ -28,6 +28,7 @@ Rules that are not obvious from the code. Keep this file short; update it when a
 | `Services/MobileAccess.cs` | `Modules/Permissions.vb` defaults |
 | Wait after wrong passwords (1, 5, 10, 30 min, then 1 h) in `AuthService.Login`, `UnlockRules.WaitSecondsAfter` | `AuthService.RecordWrongPassword`, `UnlockRules.WaitSecondsAfter` |
 | `Services/UnlockRules.cs`, `Services/UnlockService.cs` (unlock code by text or email; tables `unlock_codes`, `users.email`, settings `smtp_*`) | `Modules/UnlockRules.vb`, `Modules/UnlockService.vb`, `Modules/EmailService.vb` |
+| Supplier price change needs an Admin's approval: `Services/PriceApproval.cs`, `AuthService.VerifySupervisor` | `PriceChangeApproval` in `Forms/Process/PosDialogs.vb`, `SupervisorAuth` in `Modules/PosData.vb` |
 
 ## Server rules
 
