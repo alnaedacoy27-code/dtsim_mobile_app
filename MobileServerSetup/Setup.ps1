@@ -182,7 +182,17 @@ try {
     $ok = $false
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
     $oldCheck = [Net.ServicePointManager]::ServerCertificateValidationCallback
-    [Net.ServicePointManager]::ServerCertificateValidationCallback = { $true }
+    # compiled, not a script block: Windows checks the certificate on a thread where PowerShell scripts cannot run
+    if (-not ('DarwinSetupTrustAll' -as [type])) {
+        Add-Type -TypeDefinition @'
+public static class DarwinSetupTrustAll {
+    public static bool Accept(object s, System.Security.Cryptography.X509Certificates.X509Certificate c,
+        System.Security.Cryptography.X509Certificates.X509Chain ch, System.Net.Security.SslPolicyErrors e) { return true; }
+}
+'@
+    }
+    [Net.ServicePointManager]::ServerCertificateValidationCallback =
+        [Delegate]::CreateDelegate([Net.Security.RemoteCertificateValidationCallback], [DarwinSetupTrustAll], 'Accept')
     try {
         foreach ($i in 1..15) {
             try {
