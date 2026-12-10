@@ -15,7 +15,8 @@ Rules that are not obvious from the code. Keep this file short; update it when a
   schema version on the desktop side first.
 - Tables without a database trigger must signal changes by hand, inside the same transaction:
   `INSERT INTO change_log (module) VALUES ('<table>')` (see `SupplierReturnService.cs`).
-  Phones follow that feed through `GET api/Live/changes`.
+  Phones follow that feed through `GET api/Live/changes`. `audit_trail` and `user_sessions` have no trigger:
+  after writing them call `ChangeSignal.Send`, or the desktop's User Monitoring waits for its 30-second refresh.
 
 ## Logic that must match the desktop (change both together)
 

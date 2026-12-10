@@ -251,6 +251,7 @@ public class SupplierReturnService
                 VALUES (@uid, @un, 'UPDATE', 'Supplier Returns', @d, 'Mobile API')
                 """, ("@uid", userId > 0 ? userId : null), ("@un", username), ("@d", description));
             cmd.ExecuteNonQuery();
+            ChangeSignal.Send(c, "audit_trail");
         }
         catch
         {

@@ -347,6 +347,7 @@ public class SupplierService
             cmd.Parameters.AddWithValue("@a", action);
             cmd.Parameters.AddWithValue("@d", description);
             cmd.ExecuteNonQuery();
+            ChangeSignal.Send(c, "audit_trail");
         }
         catch
         {

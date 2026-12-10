@@ -293,6 +293,7 @@ public partial class AuthService
                 VALUES (@uid, @un, @a, 'Delivery', @d, 'Mobile API')
                 """,
                 ("@uid", requestedBy > 0 ? (object)requestedBy : null), ("@un", who), ("@a", action), ("@d", description));
+            ChangeSignal.Send(c, "audit_trail");
         }
         catch
         {
@@ -394,6 +395,7 @@ public partial class AuthService
             command.Parameters.AddWithValue("@description", description);
 
             command.ExecuteNonQuery();
+            ChangeSignal.Send(connection, "audit_trail");
         }
         catch
         {
@@ -823,6 +825,7 @@ public partial class AuthService
                 ("@un", username),
                 ("@a", action),
                 ("@d", description));
+            ChangeSignal.Send(c, "audit_trail");
         }
         catch
         {

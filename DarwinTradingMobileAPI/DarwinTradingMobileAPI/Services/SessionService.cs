@@ -25,6 +25,7 @@ public class SessionService
         ["dashboard"] = "Dashboard",
         ["delivery"] = "Deliveries",
         ["products"] = "Products",
+        ["suppliers"] = "Suppliers",
         ["settings"] = "Settings"
     };
 
@@ -67,6 +68,8 @@ public class SessionService
             cmd.Parameters.AddWithValue("@ip", (object?)Trim(ip, 45) ?? DBNull.Value);
             cmd.ExecuteNonQuery();
             EndOtherPhones(c, cmd.LastInsertedId, userId, username);
+            // user_sessions has no trigger: "Online now" and User Monitoring update straight away
+            ChangeSignal.Send(c, "user_sessions");
             return sid;
         }
         catch (Exception ex)
@@ -119,7 +122,10 @@ public class SessionService
                     SET is_active = 1, logout_at = NULL, end_reason = NULL, last_seen = NOW()
                     WHERE session_id = @s AND is_active = 0 AND end_reason = 'Connection lost'
                     """, ("@s", sessionId)) > 0)
+            {
+                ChangeSignal.Send(c, "user_sessions");
                 return SessionState.Active;
+            }
 
             using var cmd = new MySqlCommand(
                 "SELECT is_active FROM user_sessions WHERE session_id = @s", c);
@@ -134,18 +140,29 @@ public class SessionService
         }
     }
 
-    // Which module / maintenance the user is in now.
+    // Which module / maintenance the user is in now. Like the desktop, opening a screen (not the dashboard,
+    // the phone's home) is also written in the activity feed, and User Monitoring is told straight away.
     public void SetModule(string sessionId, string moduleLabel)
     {
         try
         {
             using var c = Open();
-            Run(c, """
+            int changed = Run(c, """
                 UPDATE user_sessions
                 SET current_module = @m, module_since = NOW(), last_seen = NOW()
                 WHERE session_id = @s AND is_active = 1
                   AND (current_module IS NULL OR current_module <> @m)
                 """, ("@m", moduleLabel), ("@s", sessionId));
+            if (changed == 0) return;
+            if (moduleLabel != ModuleLabels["dashboard"])
+            {
+                Run(c, """
+                    INSERT INTO audit_trail (user_id, username, action, module, description, device_name)
+                    SELECT user_id, username, 'OPEN', @m, @d, COALESCE(device_name, 'Mobile App')
+                    FROM user_sessions WHERE session_id = @s
+                    """, ("@m", moduleLabel), ("@d", "Opened " + moduleLabel + " on the mobile app"), ("@s", sessionId));
+            }
+            ChangeSignal.Send(c, "audit_trail");
         }
         catch { }
     }
@@ -155,11 +172,12 @@ public class SessionService
         try
         {
             using var c = Open();
-            Run(c, """
+            if (Run(c, """
                 UPDATE user_sessions
                 SET is_active = 0, logout_at = NOW(), end_reason = @r
                 WHERE session_id = @s AND is_active = 1
-                """, ("@r", reason), ("@s", sessionId));
+                """, ("@r", reason), ("@s", sessionId)) > 0)
+                ChangeSignal.Send(c, "user_sessions");
         }
         catch { }
     }
@@ -171,13 +189,15 @@ public class SessionService
         try
         {
             using var c = Open();
-            return Run(c, """
+            int n = Run(c, """
                 UPDATE user_sessions
                 SET is_active = 0, logout_at = last_seen, end_reason = 'Connection lost'
                 WHERE is_active = 1
                   AND session_id LIKE 'mobile-%'
                   AND last_seen < DATE_SUB(NOW(), INTERVAL @m MINUTE)
                 """, ("@m", minutes));
+            if (n > 0) ChangeSignal.Send(c, "user_sessions");
+            return n;
         }
         catch { return 0; }
     }
@@ -198,6 +218,7 @@ public class SessionService
             cmd.Parameters.AddWithValue("@a", action);
             cmd.Parameters.AddWithValue("@d", description);
             cmd.ExecuteNonQuery();
+            ChangeSignal.Send(c, "audit_trail");
         }
         catch { }
     }

@@ -231,6 +231,7 @@ public class UnlockService
                 INSERT INTO audit_trail (user_id, username, action, module, description, device_name)
                 VALUES (@uid, @u, @a, 'Login', @d, 'Mobile API')
                 """, ("@uid", userId), ("@u", username), ("@a", action), ("@d", description));
+            ChangeSignal.Send(c, "audit_trail");
         }
         catch
         {
