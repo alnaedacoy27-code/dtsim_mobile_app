@@ -46,6 +46,11 @@ public class SupplierReturnService
         return cmd;
     }
 
+    // only the suppliers that delivered the product (@p) in a sent delivery can take it back (same as the desktop)
+    private const string HistoryWhere =
+        "WHERE EXISTS (SELECT 1 FROM deliveries d INNER JOIN delivery_items di ON di.delivery_id = d.id " +
+        "WHERE d.supplier_id = s.id AND d.status = 'sent' AND di.product_id = @p) ";
+
     /// <summary>What the phone needs to mark an item: its stock, the deliveries it can come from, and the suppliers.</summary>
     public ReturnSourcesDto? GetSources(int productId)
     {
@@ -81,7 +86,8 @@ public class SupplierReturnService
             }
         }
 
-        using (var cmd = Cmd(c, null, "SELECT id, company_name, company_address FROM suppliers ORDER BY company_name, company_address"))
+        using (var cmd = Cmd(c, null, "SELECT s.id, s.company_name, s.company_address FROM suppliers s " + HistoryWhere +
+                                      "ORDER BY s.company_name, s.company_address", ("@p", productId)))
         using (var r = cmd.ExecuteReader())
         {
             while (r.Read())
@@ -182,12 +188,13 @@ public class SupplierReturnService
                 }
                 else
                 {
-                    using var cmd = Cmd(c, tx, "SELECT company_name FROM suppliers WHERE id = @s", ("@s", supplierId));
+                    using var cmd = Cmd(c, tx, "SELECT s.company_name FROM suppliers s " + HistoryWhere + "AND s.id = @s",
+                                        ("@p", productId), ("@s", supplierId));
                     var company = cmd.ExecuteScalar();
                     if (company == null || company is DBNull)
                     {
                         tx.Rollback();
-                        return new ReturnOutcome(ReturnResult.Invalid, 0, "Choose the supplier to send it back to.");
+                        return new ReturnOutcome(ReturnResult.Invalid, 0, "Choose a supplier that delivered this item before.");
                     }
                     from = "supplier: " + company;
                 }
