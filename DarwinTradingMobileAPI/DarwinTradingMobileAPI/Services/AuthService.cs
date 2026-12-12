@@ -1354,10 +1354,10 @@ public partial class AuthService
                     }
                 }
 
-                var items = new List<(int Id, int ProductId, decimal Qty, decimal Cost, decimal Price, decimal LineCost, decimal Profit, string Unit,
+                var items = new List<(int Id, int ProductId, int? PoItemId, decimal Qty, decimal Cost, decimal Price, decimal LineCost, decimal Profit, string Unit,
                                       decimal Over, decimal Damaged, decimal Wrong)>();
                 using (var cmd = MakeCmd(c, tx,
-                    "SELECT i.id, i.product_id, i.qty, i.cost_price, i.selling_price, i.line_cost, i.expected_profit, p.unit, " +
+                    "SELECT i.id, i.product_id, i.po_item_id, i.qty, i.cost_price, i.selling_price, i.line_cost, i.expected_profit, p.unit, " +
                     "i.qty_over, i.qty_damaged, i.qty_wrong " +
                     "FROM delivery_items i INNER JOIN products p ON p.id = i.product_id WHERE i.delivery_id = @b ORDER BY i.id",
                     new (string, object?)[] { ("@b", batchId) }))
@@ -1368,6 +1368,7 @@ public partial class AuthService
                         items.Add((
                             Convert.ToInt32(r["id"]),
                             Convert.ToInt32(r["product_id"]),
+                            r["po_item_id"] is DBNull ? null : Convert.ToInt32(r["po_item_id"]),
                             Convert.ToDecimal(r["qty"]),
                             Convert.ToDecimal(r["cost_price"]),
                             Convert.ToDecimal(r["selling_price"]),
@@ -1430,10 +1431,10 @@ public partial class AuthService
                         int returnId;
                         using (var rcmd = MakeCmd(c, tx, """
                             INSERT INTO supplier_returns
-                                (product_id, supplier_id, delivery_id, delivery_item_id, qty, unit_cost, reason, note, status, created_by)
-                            VALUES (@p, @s, @d, @i, @q, @c, @r, @n, 'pending', @u)
+                                (product_id, supplier_id, delivery_id, delivery_item_id, po_item_id, po_treatment, qty, unit_cost, reason, note, status, created_by)
+                            VALUES (@p, @s, @d, @i, @po, 'checking', @q, @c, @r, @n, 'pending', @u)
                             """,
-                            new (string, object?)[] { ("@p", it.ProductId), ("@s", supplierId), ("@d", batchId), ("@i", it.Id),
+                            new (string, object?)[] { ("@p", it.ProductId), ("@s", supplierId), ("@d", batchId), ("@i", it.Id), ("@po", it.PoItemId),
                                                       ("@q", q), ("@c", it.Cost), ("@r", reason), ("@n", note), ("@u", user) }))
                         {
                             rcmd.ExecuteNonQuery();

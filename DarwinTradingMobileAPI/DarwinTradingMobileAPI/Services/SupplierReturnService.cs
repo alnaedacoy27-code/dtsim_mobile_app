@@ -209,8 +209,8 @@ public class SupplierReturnService
                 }
 
                 using (var ins = Cmd(c, tx, """
-                    INSERT INTO supplier_returns (product_id, supplier_id, delivery_id, delivery_item_id, qty, unit_cost, reason, note, status, created_by)
-                    VALUES (@p, @s, @d, @i, @q, @c, @r, @n, 'pending', @u)
+                    INSERT INTO supplier_returns (product_id, supplier_id, delivery_id, delivery_item_id, po_treatment, qty, unit_cost, reason, note, status, created_by)
+                    VALUES (@p, @s, @d, @i, 'stock', @q, @c, @r, @n, 'pending', @u)
                     """,
                     ("@p", productId), ("@s", supplierId), ("@d", deliveryId), ("@i", itemId), ("@q", qty), ("@c", cost),
                     ("@r", reason), ("@n", note.Length == 0 ? null : note), ("@u", userId > 0 ? userId : null)))
