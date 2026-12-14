@@ -10,7 +10,6 @@ The Flutter app staff use on their phones. It works through the mobile server in
 - Products with categories: add, edit, stock and low-stock levels, per piece or per kilo
 - Suppliers: list, details with their last deliveries, add and edit
 - Delivery batches: draft, add items with costs per piece, per pack or per kilo, send to inventory
-- Mark items damaged or rusted for return to the supplier
 - Live refresh: screens reload when something changes on the desktop or another phone
 - One phone per account: signing in on a new phone ends the old phone's session
 

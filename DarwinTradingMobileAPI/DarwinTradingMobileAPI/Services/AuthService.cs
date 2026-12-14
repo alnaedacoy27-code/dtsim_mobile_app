@@ -1260,7 +1260,7 @@ public partial class AuthService
 
     // Puts the batch into inventory: stock goes up, the latest cost and selling price are saved
     // on each product, every item gets a stock-in movement, and the batch is locked. All or nothing.
-    // What was found over, damaged or wrong goes straight back out to Supplier Returns (waiting for a letter),
+    // What was found over, damaged or wrong leaves the shelf at once (it goes back to the supplier),
     // so the stock and its history always add up. The same as the desktop's DeliveryRepository.SendToInventory.
     public BatchResult SendDeliveryBatch(int batchId, int userId)
     {
