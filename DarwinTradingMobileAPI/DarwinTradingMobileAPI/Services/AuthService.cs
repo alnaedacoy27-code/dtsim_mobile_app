@@ -212,11 +212,13 @@ public partial class AuthService
     }
 
     /// <summary>
-    /// Checks an Admin's or the Superadmin's login to approve a supplier price change (it does NOT sign them in).
+    /// Checks an Admin's or the Superadmin's login to approve a price change (it does NOT sign them in). what names the
+    /// change in the messages ("a supplier price change", "a box price change"); module is the audit trail module.
     /// The same as the desktop's SupervisorAuth.Verify: a wrong password counts toward the same growing wait
     /// as signing in, and the answer never tells whether a username exists.
     /// </summary>
-    public ApprovalResult VerifySupervisor(string? username, string? password, int requestedBy)
+    public ApprovalResult VerifySupervisor(string? username, string? password, int requestedBy,
+        string what = "a supplier price change", string module = "Delivery")
     {
         username = (username ?? "").Trim();
         if (username.Length == 0 || string.IsNullOrEmpty(password))
@@ -232,7 +234,7 @@ public partial class AuthService
         if (!r.Read())
         {
             r.Close();
-            AuditApproval(c, requestedBy, "OVERRIDE_FAILED", "Unknown approver username: " + username);
+            AuditApproval(c, requestedBy, "OVERRIDE_FAILED", "Unknown approver username: " + username, module);
             return new ApprovalResult(false, "Invalid username or password.");
         }
 
@@ -250,7 +252,7 @@ public partial class AuthService
         // nothing about the account is said before the password is right (the same as signing in)
         if (tempLocked)
         {
-            AuditApproval(c, requestedBy, "OVERRIDE_FAILED", "Approval tried during the wait after wrong passwords for '" + realUsername + "'");
+            AuditApproval(c, requestedBy, "OVERRIDE_FAILED", "Approval tried during the wait after wrong passwords for '" + realUsername + "'", module);
             return new ApprovalResult(false, "Invalid username or password.");
         }
 
@@ -264,29 +266,29 @@ public partial class AuthService
                     locked_until = IF({wait} > 0, DATE_ADD(NOW(), INTERVAL {wait} SECOND), locked_until)
                 WHERE id = @id
                 """, ("@id", id));
-            AuditApproval(c, requestedBy, "OVERRIDE_FAILED", "Wrong password while approving a supplier price change for '" + realUsername + "'");
+            AuditApproval(c, requestedBy, "OVERRIDE_FAILED", "Wrong password while approving " + what + " for '" + realUsername + "'", module);
             return new ApprovalResult(false, "Invalid username or password.");
         }
 
         if (!isActive) return new ApprovalResult(false, "This account is disabled.");
         if (!isSuper && isLocked) return new ApprovalResult(false, "This account is locked.");
         if (!PriceApproval.IsApproverRole(role))
-            return new ApprovalResult(false, "Only an Admin or the Superadmin can approve a supplier price change.");
+            return new ApprovalResult(false, "Only an Admin or the Superadmin can approve " + what + ".");
 
         Exec(c, null, "UPDATE users SET failed_attempts = 0, locked_until = NULL WHERE id = @id", ("@id", id));
         return new ApprovalResult(true, "", fullName);
     }
 
-    private static void AuditApproval(MySqlConnection c, int requestedBy, string action, string description)
+    private static void AuditApproval(MySqlConnection c, int requestedBy, string action, string description, string module)
     {
         try
         {
             var who = Scal(c, null, "SELECT username FROM users WHERE id = @id", ("@id", requestedBy)) as string;
             Exec(c, null, """
                 INSERT INTO audit_trail (user_id, username, action, module, description, device_name)
-                VALUES (@uid, @un, @a, 'Delivery', @d, 'Mobile API')
+                VALUES (@uid, @un, @a, @m, @d, 'Mobile API')
                 """,
-                ("@uid", requestedBy > 0 ? (object)requestedBy : null), ("@un", who), ("@a", action), ("@d", description));
+                ("@uid", requestedBy > 0 ? (object)requestedBy : null), ("@un", who), ("@a", action), ("@m", module), ("@d", description));
             ChangeSignal.Send(c, "audit_trail");
         }
         catch
@@ -411,7 +413,9 @@ public partial class AuthService
         decimal QtyOnHand,
         decimal LowStockThreshold,
         string Status,
-        string Unit);
+        string Unit,
+        decimal? BoxSize = null,
+        decimal? BoxPrice = null);
 
     public record StockSummary(int Total, int Low, int Out);
 
@@ -439,7 +443,7 @@ public partial class AuthService
     private const string ProductSelect = """
         SELECT p.id, p.category_id, c.name AS category_name, p.name,
                p.measurement, p.barcode, p.selling_price,
-               p.qty_on_hand, p.low_stock_threshold, p.unit
+               p.qty_on_hand, p.low_stock_threshold, p.unit, p.box_size, p.box_price
         FROM products p
         JOIN categories c ON c.id = p.category_id
         """;
@@ -653,7 +657,9 @@ public partial class AuthService
             qty,
             threshold,
             StatusOf(qty, threshold),
-            Units.Normalize(reader["unit"]));
+            Units.Normalize(reader["unit"]),
+            reader["box_size"] is DBNull ? null : Convert.ToDecimal(reader["box_size"]),
+            reader["box_price"] is DBNull ? null : Convert.ToDecimal(reader["box_price"]));
     }
 
     private static string StatusOf(decimal qty, decimal threshold) =>
@@ -726,7 +732,7 @@ public partial class AuthService
         string CostMode, decimal PackSize, decimal EnteredCost, decimal SellingPrice,
         decimal LineCost, decimal ExpectedProfit, string Unit,
         decimal QtyOver = 0m, decimal QtyDamaged = 0m, decimal QtyWrong = 0m,
-        decimal? WeightKg = null);
+        decimal? WeightKg = null, decimal? BoxSize = null);
 
     public record BatchDetailDto(
         int Id, string BatchNo, string Status, DateTime DeliveryDate, int SupplierId,
@@ -932,7 +938,7 @@ public partial class AuthService
             SELECT di.id, di.product_id, p.name, p.measurement, p.barcode, p.unit, c.name AS category,
                    di.qty, di.qty_remaining, di.cost_price, di.cost_mode, di.pack_size,
                    di.entered_cost, di.selling_price, di.line_cost, di.expected_profit,
-                   di.qty_over, di.qty_damaged, di.qty_wrong, di.weight_kg
+                   di.qty_over, di.qty_damaged, di.qty_wrong, di.weight_kg, p.box_size
             FROM delivery_items di
             INNER JOIN products p ON p.id = di.product_id
             INNER JOIN categories c ON c.id = p.category_id
@@ -964,7 +970,8 @@ public partial class AuthService
                     Convert.ToDecimal(r["qty_over"]),
                     Convert.ToDecimal(r["qty_damaged"]),
                     Convert.ToDecimal(r["qty_wrong"]),
-                    r["weight_kg"] is DBNull ? null : Convert.ToDecimal(r["weight_kg"])));
+                    r["weight_kg"] is DBNull ? null : Convert.ToDecimal(r["weight_kg"]),
+                    r["box_size"] is DBNull ? null : Convert.ToDecimal(r["box_size"])));
             }
         }
 

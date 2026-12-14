@@ -29,6 +29,25 @@ public class ProductsController : AppControllerBase
         public decimal LowStockThreshold { get; set; }
         /// <summary>"piece" or "kilo". Empty on edit = keep the current one.</summary>
         public string? Unit { get; set; }
+        /// <summary>
+        /// Pieces in a box (whole number, at least 2) when the item is also sold by the box; 0 = not sold by the box.
+        /// Empty on edit = keep the current one (an older phone app sends none). Changing it clears the box price.
+        /// </summary>
+        public decimal? BoxSize { get; set; }
+    }
+
+    public class BoxPriceRequest
+    {
+        /// <summary>The box size the phone showed: if it changed meanwhile nothing is saved.</summary>
+        public decimal ExpectedBoxSize { get; set; }
+        /// <summary>The box price the phone showed (empty = not set): if it changed meanwhile nothing is saved.</summary>
+        public decimal? ExpectedOld { get; set; }
+        public decimal NewPrice { get; set; }
+        /// <summary>For someone who is not an Admin: the approving Admin's login.</summary>
+        public string? ApproverUsername { get; set; }
+        public string? ApproverPassword { get; set; }
+        /// <summary>The user said yes to a box price not higher than the cost of its pieces.</summary>
+        public bool ConfirmedAtOrBelowCost { get; set; }
     }
 
     public class CategoryRequest
@@ -84,7 +103,7 @@ public class ProductsController : AppControllerBase
 
         var outcome = _products.CreateProduct(
             r.Name, r.CategoryId, r.Measurement, r.Barcode,
-            r.LowStockThreshold, CurrentUserId(), r.Unit);
+            r.LowStockThreshold, CurrentUserId(), r.Unit, r.BoxSize);
 
         if (outcome.Result != ProductResult.Ok) return Fail(outcome);
 
@@ -99,11 +118,42 @@ public class ProductsController : AppControllerBase
 
         var outcome = _products.UpdateProduct(
             id, r.Name, r.CategoryId, r.Measurement, r.Barcode,
-            r.LowStockThreshold, CurrentUserId(), r.Unit);
+            r.LowStockThreshold, CurrentUserId(), r.Unit, r.BoxSize);
 
         if (outcome.Result != ProductResult.Ok) return Fail(outcome);
 
         return Ok(_service.GetProduct(id)?.Product);
+    }
+
+    // PUT api/Products/5/box-price   { expectedBoxSize, expectedOld, newPrice, approverUsername?, approverPassword?, confirmedAtOrBelowCost }
+    // The same approval as a selling price change on the desktop: an Admin or the Superadmin, or an Admin's login.
+    [HttpPut("{id:int}/box-price")]
+    public IActionResult ChangeBoxPrice(int id, [FromBody] BoxPriceRequest r)
+    {
+        if (!HasAccess("products")) return NoAccess();
+
+        // the price itself is checked under the row lock, against the box size and piece price stored now
+        var approval = Approve(true, r.ApproverUsername, r.ApproverPassword, out var approver,
+            "a box price change", "Inventory");
+        if (approval != null) return approval;
+        if (approver is null)
+            return StatusCode(StatusCodes.Status403Forbidden, new
+            {
+                code = "APPROVAL_NEEDED",
+                message = "An Admin or the Superadmin must approve this box price change."
+            });
+
+        var outcome = _products.ChangeBoxPrice(
+            id, r.ExpectedBoxSize, r.ExpectedOld, r.NewPrice, r.ConfirmedAtOrBelowCost, CurrentUserId(), approver);
+
+        return outcome.Result switch
+        {
+            BoxPriceResult.Ok => Ok(_service.GetProduct(id)?.Product),
+            BoxPriceResult.NotFound => NotFound(new { message = outcome.Message }),
+            BoxPriceResult.Changed => Conflict(new { code = "BOX_PRICE_CHANGED", message = outcome.Message }),
+            BoxPriceResult.AtOrBelowCost => Conflict(new { code = "AT_OR_BELOW_COST", message = outcome.Message }),
+            _ => BadRequest(new { message = outcome.Message })
+        };
     }
 
     // GET api/Products/categories

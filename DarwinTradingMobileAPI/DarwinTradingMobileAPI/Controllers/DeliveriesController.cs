@@ -167,28 +167,6 @@ public class DeliveriesController : AppControllerBase
     }
 
     // ---------------- helpers ----------------
-    /// <summary>
-    /// Who approves a supplier price change: the signed-in user when they are an Admin or the Superadmin (role read live
-    /// from the database), otherwise an Admin whose login came with the request. Returns the answer to send when that
-    /// login is wrong, otherwise null (approver is null when nobody approved).
-    /// </summary>
-    private IActionResult? Approve(bool confirmed, string? username, string? password, out string? approver)
-    {
-        approver = null;
-        if (!confirmed) return null;
-        if (PriceApproval.IsApproverRole(Me?.Role))
-        {
-            approver = _service.GetFullName(CurrentUserId());
-            return null;
-        }
-        if (string.IsNullOrEmpty(username)) return null;
-        var check = _service.VerifySupervisor(username, password, CurrentUserId());
-        if (!check.Approved)
-            return StatusCode(StatusCodes.Status403Forbidden, new { code = "APPROVAL_FAILED", message = check.Message });
-        approver = check.ApproverName;
-        return null;
-    }
-
     private IActionResult Problem(BatchResult result)
     {
         return result switch

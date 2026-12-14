@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.RegularExpressions;
 using MySqlConnector;
 
@@ -17,6 +18,19 @@ public enum ProductResult
 }
 
 public record ProductOutcome(ProductResult Result, int Id = 0, string Message = "");
+
+public enum BoxPriceResult
+{
+    Ok,
+    NotFound,
+    /// <summary>The box size or box price changed on another phone or laptop meanwhile.</summary>
+    Changed,
+    Invalid,
+    /// <summary>Not higher than the cost of the pieces in the box: the user must say so first.</summary>
+    AtOrBelowCost
+}
+
+public record BoxPriceOutcome(BoxPriceResult Result, string Message = "");
 
 public record CategoryOutcome(ProductResult Result, int Id = 0, string Name = "", string Message = "");
 
@@ -45,12 +59,17 @@ public class ProductService
     // ---------------------------------------------------------------
     public ProductOutcome CreateProduct(
         string? name, int categoryId, string? measurement,
-        string? barcode, decimal lowStockThreshold, int userId, string? unit = null)
+        string? barcode, decimal lowStockThreshold, int userId, string? unit = null, decimal? boxSize = null)
     {
         string u = Units.Normalize(unit);
         var problem = Check(name, measurement, barcode, lowStockThreshold, u,
             out var n, out var m, out var b);
         if (problem != null) return new ProductOutcome(ProductResult.Invalid, 0, problem);
+
+        // null or 0 = not sold by the box; items sold per kilo never are
+        decimal? box = BoxRules.SizeToSave(boxSize ?? 0m, null, u);
+        var boxProblem = BoxRules.SizeProblem(box, u);
+        if (boxProblem.Length > 0) return new ProductOutcome(ProductResult.Invalid, 0, boxProblem);
 
         using var c = new MySqlConnection(_connectionString);
         c.Open();
@@ -76,8 +95,8 @@ public class ProductService
             {
                 using var cmd = new MySqlCommand("""
                     INSERT INTO products
-                        (category_id, name, measurement, unit, barcode, low_stock_threshold)
-                    VALUES (@c, @n, @m, @u, @b, @t)
+                        (category_id, name, measurement, unit, barcode, low_stock_threshold, box_size)
+                    VALUES (@c, @n, @m, @u, @b, @t, @bs)
                     """, c);
                 cmd.Parameters.AddWithValue("@c", categoryId);
                 cmd.Parameters.AddWithValue("@n", n);
@@ -85,11 +104,13 @@ public class ProductService
                 cmd.Parameters.AddWithValue("@u", u);
                 cmd.Parameters.AddWithValue("@b", code);
                 cmd.Parameters.AddWithValue("@t", lowStockThreshold);
+                cmd.Parameters.AddWithValue("@bs", box.HasValue ? (object)box.Value : DBNull.Value);
                 cmd.ExecuteNonQuery();
                 int id = Convert.ToInt32(cmd.LastInsertedId);
 
                 Audit(userId, "ADD",
                     "Added product " + Label(n, m) + (Units.IsKilo(u) ? " (sold per kilo)" : "") +
+                    (box.HasValue ? ", " + PiecesInABox(box.Value) : "") +
                     " (barcode " + code + ", id " + id + ") from the mobile app");
                 return new ProductOutcome(ProductResult.Ok, id);
             }
@@ -117,10 +138,14 @@ public class ProductService
     // ---------------------------------------------------------------
     // Edit (name, category, measurement, barcode, low-stock threshold)
     // ---------------------------------------------------------------
-    /// <summary>unit = null keeps the current one (an older phone app sends none).</summary>
+    /// <summary>
+    /// unit = null keeps the current one (an older phone app sends none). boxSize: pieces in a box; 0 = not sold by the
+    /// box; null keeps the current one (an older phone app sends none). Changing or removing the box size clears the box
+    /// price, so an Admin must set a new one (the same as the desktop ProductRepository.UpdateProduct).
+    /// </summary>
     public ProductOutcome UpdateProduct(
         int id, string? name, int categoryId, string? measurement,
-        string? barcode, decimal lowStockThreshold, int userId, string? unit = null)
+        string? barcode, decimal lowStockThreshold, int userId, string? unit = null, decimal? boxSize = null)
     {
         using var c = new MySqlConnection(_connectionString);
         c.Open();
@@ -169,22 +194,47 @@ public class ProductService
             return new ProductOutcome(ProductResult.DuplicateBarcode, 0,
                 "Another product already uses this barcode.");
 
+        // the box size and its price are read and written under a row lock, so a box price saved meanwhile on
+        // another phone or laptop is cleared too when the size changes (the same as the desktop)
+        decimal? storedBox, storedBoxPrice, box;
+        using var tx = c.BeginTransaction();
         try
         {
-            using var cmd = new MySqlCommand("""
+            using (var cmd = new MySqlCommand(
+                "SELECT box_size, box_price FROM products WHERE id = @id FOR UPDATE", c, tx))
+            {
+                cmd.Parameters.AddWithValue("@id", id);
+                using var r = cmd.ExecuteReader();
+                if (!r.Read()) return new ProductOutcome(ProductResult.NotFound, 0, "Product not found.");
+                storedBox = r["box_size"] is DBNull ? null : Convert.ToDecimal(r["box_size"]);
+                storedBoxPrice = r["box_price"] is DBNull ? null : Convert.ToDecimal(r["box_price"]);
+            }
+
+            box = BoxRules.SizeToSave(boxSize, storedBox, u);
+            var boxProblem = BoxRules.SizeProblem(box, u);
+            if (boxProblem.Length > 0) return new ProductOutcome(ProductResult.Invalid, 0, boxProblem);
+
+            // a new box size means the old box price no longer fits: clear it
+            bool clearPrice = BoxRules.SizeChanged(storedBox, box) && storedBoxPrice.HasValue;
+
+            using (var cmd = new MySqlCommand("""
                 UPDATE products
                 SET category_id = @c, name = @n, measurement = @m, unit = @u,
-                    barcode = @b, low_stock_threshold = @t
-                WHERE id = @id
-                """, c);
-            cmd.Parameters.AddWithValue("@c", categoryId);
-            cmd.Parameters.AddWithValue("@n", n);
-            cmd.Parameters.AddWithValue("@m", m);
-            cmd.Parameters.AddWithValue("@u", u);
-            cmd.Parameters.AddWithValue("@b", code);
-            cmd.Parameters.AddWithValue("@t", lowStockThreshold);
-            cmd.Parameters.AddWithValue("@id", id);
-            cmd.ExecuteNonQuery();
+                    barcode = @b, low_stock_threshold = @t, box_size = @bs
+                """ + (clearPrice ? ", box_price = NULL" : "") + " WHERE id = @id", c, tx))
+            {
+                cmd.Parameters.AddWithValue("@c", categoryId);
+                cmd.Parameters.AddWithValue("@n", n);
+                cmd.Parameters.AddWithValue("@m", m);
+                cmd.Parameters.AddWithValue("@u", u);
+                cmd.Parameters.AddWithValue("@b", code);
+                cmd.Parameters.AddWithValue("@t", lowStockThreshold);
+                cmd.Parameters.AddWithValue("@bs", box.HasValue ? (object)box.Value : DBNull.Value);
+                cmd.Parameters.AddWithValue("@id", id);
+                cmd.ExecuteNonQuery();
+            }
+            tx.Commit();
+            if (!clearPrice) storedBoxPrice = null;
         }
         catch (MySqlException ex) when (ex.Number == 1062)
         {
@@ -203,9 +253,80 @@ public class ProductService
             (Label(oldName, oldMeasurement) != Label(n, m) ? " → " + Label(n, m) : "") +
             (oldBarcode != code ? ", barcode " + oldBarcode + " → " + code : "") +
             (oldUnit != u ? ", now sold " + (Units.IsKilo(u) ? "per kilo" : "per piece") : "") +
+            (BoxRules.SizeChanged(storedBox, box)
+                ? (box.HasValue ? ", " + PiecesInABox(box.Value) : ", box size removed") : "") +
+            (storedBoxPrice.HasValue ? ", box price " + Peso(storedBoxPrice.Value) + " cleared" : "") +
             " from the mobile app");
 
         return new ProductOutcome(ProductResult.Ok, id);
+    }
+
+    // ---------------------------------------------------------------
+    // Box price (already approved by an Admin; the same as the desktop ProductRepository.ChangeBoxPrice)
+    // ---------------------------------------------------------------
+    /// <summary>
+    /// Sets the box price of one item. expectedBoxSize and expectedOld: the box size and box price the phone showed
+    /// (price NULL-safe); if either moved meanwhile nothing is saved (Changed). The new price is checked again against the
+    /// current box size and piece price. When it is not higher than the cost of the pieces in the box, nothing is saved
+    /// until the user says so (confirmedAtOrBelowCost). The products table's own trigger tells the laptops and phones.
+    /// </summary>
+    public BoxPriceOutcome ChangeBoxPrice(
+        int productId, decimal expectedBoxSize, decimal? expectedOld, decimal newPrice,
+        bool confirmedAtOrBelowCost, int userId, string approverName)
+    {
+        string label;
+        decimal? oldPrice;
+        decimal size;
+        using (var c = new MySqlConnection(_connectionString))
+        {
+            c.Open();
+            using var tx = c.BeginTransaction();
+            decimal? storedSize, piecePrice, costPerPiece;
+            string unit;
+            using (var cmd = new MySqlCommand("""
+                SELECT name, measurement, unit, box_size, box_price, selling_price, cost_price
+                FROM products WHERE id = @p FOR UPDATE
+                """, c, tx))
+            {
+                cmd.Parameters.AddWithValue("@p", productId);
+                using var r = cmd.ExecuteReader();
+                if (!r.Read()) return new BoxPriceOutcome(BoxPriceResult.NotFound, "This item no longer exists.");
+                label = Label(r["name"].ToString()!, r["measurement"].ToString()!);
+                unit = Units.Normalize(r["unit"]);
+                storedSize = r["box_size"] is DBNull ? null : Convert.ToDecimal(r["box_size"]);
+                oldPrice = r["box_price"] is DBNull ? null : Convert.ToDecimal(r["box_price"]);
+                piecePrice = r["selling_price"] is DBNull ? 0m : Convert.ToDecimal(r["selling_price"]);
+                costPerPiece = r["cost_price"] is DBNull ? 0m : Convert.ToDecimal(r["cost_price"]);
+            }
+
+            if (Units.IsKilo(unit) || BoxRules.MovedMeanwhile(storedSize, oldPrice, expectedBoxSize, expectedOld))
+                return new BoxPriceOutcome(BoxPriceResult.Changed,
+                    "Someone changed this item meanwhile. Close this and look at the latest before trying again.");
+            size = storedSize!.Value;
+
+            // the piece price may have moved too: the price must still be allowed
+            var problem = BoxRules.PriceProblem(newPrice, size, piecePrice!.Value);
+            if (problem.Length == 0 && oldPrice.HasValue && newPrice == oldPrice.Value)
+                problem = "That is already the box price.";
+            if (problem.Length > 0) return new BoxPriceOutcome(BoxPriceResult.Invalid, problem);
+
+            if (!confirmedAtOrBelowCost && BoxRules.AtOrBelowCost(newPrice, size, costPerPiece!.Value))
+                return new BoxPriceOutcome(BoxPriceResult.AtOrBelowCost,
+                    "The box price (" + Peso(newPrice) + ") is not higher than the cost of the pieces in it (" +
+                    Peso(Math.Round(size * costPerPiece.Value, 2, MidpointRounding.AwayFromZero)) + "). Save anyway?");
+
+            using (var cmd = new MySqlCommand("UPDATE products SET box_price = @b WHERE id = @p", c, tx))
+            {
+                cmd.Parameters.AddWithValue("@b", newPrice);
+                cmd.Parameters.AddWithValue("@p", productId);
+                cmd.ExecuteNonQuery();
+            }
+            tx.Commit();
+        }
+
+        Audit(userId, "PRICE_CHANGE",
+            BoxRules.AuditText(label, size, oldPrice, newPrice, approverName) + " (mobile app)", "Inventory");
+        return new BoxPriceOutcome(BoxPriceResult.Ok);
     }
 
 
@@ -299,6 +420,12 @@ public class ProductService
     // ---------------------------------------------------------------
     private static string Label(string name, string measurement) =>
         measurement.Length == 0 ? name : name + " " + measurement;
+
+    private static string PiecesInABox(decimal boxSize) =>
+        boxSize.ToString("0", CultureInfo.InvariantCulture) + " pieces in a box";
+
+    private static string Peso(decimal value) =>
+        "₱" + value.ToString("#,##0.00", CultureInfo.InvariantCulture);
 
     private static string? Check(
         string? name, string? measurement, string? barcode, decimal threshold, string unit,

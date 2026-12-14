@@ -30,10 +30,14 @@ class Product {
     required this.status,
     this.unit = unitPiece,
     this.boxSize,
+    this.boxPrice,
   });
 
   /// Pieces in one box when the item is sold by the box (null when it is not, or the server does not say yet).
   final double? boxSize;
+
+  /// The price of one whole box (null when not set: boxes cannot be sold until an Admin sets it).
+  final double? boxPrice;
 
   bool get isKilo => isKiloUnit(unit);
 
@@ -50,6 +54,7 @@ class Product {
         status: (json['status'] ?? 'in').toString(),
         unit: normalizeUnit(json['unit']),
         boxSize: (json['boxSize'] as num?)?.toDouble(),
+        boxPrice: (json['boxPrice'] as num?)?.toDouble(),
       );
 }
 

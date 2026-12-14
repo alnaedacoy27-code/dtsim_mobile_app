@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace DarwinTradingMobileAPI.Services;
 
 /// <summary>
@@ -76,5 +78,43 @@ public static class BoxRules
     {
         if (boxPrice is null || boxSize is null) return false;
         return boxPrice.Value > boxSize.Value * piecePrice;
+    }
+
+    /// <summary>
+    /// The box size a phone sent when editing an item: null keeps the stored one (an older phone app sends none),
+    /// 0 means "not sold by the box". Items sold per kilo never have a box size.
+    /// </summary>
+    public static decimal? SizeToSave(decimal? sent, decimal? stored, string? unit)
+    {
+        if (Units.IsKilo(unit)) return null;
+        if (sent is null) return stored;
+        return sent.Value == 0m ? null : sent;
+    }
+
+    /// <summary>True when the box size is added, removed or changed (then a stored box price is cleared, as on the desktop).</summary>
+    public static bool SizeChanged(decimal? stored, decimal? wanted) =>
+        stored.HasValue != wanted.HasValue || (stored.HasValue && stored.Value != wanted!.Value);
+
+    /// <summary>
+    /// Read under the row lock just before a box price is saved: true when the item moved since the phone showed it
+    /// (no box size now, another box size, or another box price; NULL-safe). Same check as the desktop
+    /// ProductRepository.ChangeBoxPrice; the new price is then checked again with PriceProblem against the current
+    /// box size and piece price.
+    /// </summary>
+    public static bool MovedMeanwhile(decimal? storedSize, decimal? storedPrice, decimal expectedSize, decimal? expectedOld)
+    {
+        if (storedSize is null || storedSize.Value != expectedSize) return true;
+        return storedPrice.HasValue != expectedOld.HasValue ||
+               (storedPrice.HasValue && storedPrice.Value != expectedOld!.Value);
+    }
+
+    /// <summary>The audit trail sentence for a box price change, e.g. "Box price of rod 3.2mm (box of 50): not set -> ₱850.00, approved by Ana".</summary>
+    public static string AuditText(string itemName, decimal boxSize, decimal? oldPrice, decimal newPrice, string approver)
+    {
+        var ci = CultureInfo.InvariantCulture;
+        const string peso = "₱";
+        string was = oldPrice.HasValue ? peso + oldPrice.Value.ToString("#,##0.00", ci) : "not set";
+        return "Box price of " + itemName + " (box of " + boxSize.ToString("0.##", ci) + "): " + was + " -> " +
+               peso + newPrice.ToString("#,##0.00", ci) + ", approved by " + approver;
     }
 }

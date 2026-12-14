@@ -39,4 +39,29 @@ public abstract class AppControllerBase : ControllerBase
 
         return permissions.TryGetValue(module, out var allowed) && allowed;
     }
+
+    /// <summary>
+    /// Who approves a price change: the signed-in user when they are an Admin or the Superadmin (role read live
+    /// from the database), otherwise an Admin whose login came with the request. Returns the answer to send when that
+    /// login is wrong, otherwise null (approver is null when nobody approved). what names the change in the messages
+    /// ("a supplier price change", "a box price change"); module is the audit trail module of a failed try.
+    /// </summary>
+    protected IActionResult? Approve(bool confirmed, string? username, string? password, out string? approver,
+        string what = "a supplier price change", string module = "Delivery")
+    {
+        approver = null;
+        if (!confirmed) return null;
+        var auth = HttpContext.RequestServices.GetRequiredService<AuthService>();
+        if (PriceApproval.IsApproverRole(Me?.Role))
+        {
+            approver = auth.GetFullName(CurrentUserId());
+            return null;
+        }
+        if (string.IsNullOrEmpty(username)) return null;
+        var check = auth.VerifySupervisor(username, password, CurrentUserId(), what, module);
+        if (!check.Approved)
+            return StatusCode(StatusCodes.Status403Forbidden, new { code = "APPROVAL_FAILED", message = check.Message });
+        approver = check.ApproverName;
+        return null;
+    }
 }

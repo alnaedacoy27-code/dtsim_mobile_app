@@ -112,6 +112,7 @@ class DeliveryItem {
     this.qtyDamaged = 0,
     this.qtyWrong = 0,
     this.weightKg,
+    this.boxSize,
   });
 
   /// 'piece' or 'kilo'.
@@ -123,6 +124,9 @@ class DeliveryItem {
 
   /// Bought by weight: the total kilos on the supplier's receipt (null for every other line).
   final double? weightKg;
+
+  /// Pieces in one box when the item is sold by the box (a pack starts at this size).
+  final double? boxSize;
 
   /// What arrived minus what goes back to the supplier.
   double get good => qty - qtyOver - qtyDamaged - qtyWrong;
@@ -156,6 +160,7 @@ class DeliveryItem {
         qtyDamaged: _d(j['qtyDamaged']),
         qtyWrong: _d(j['qtyWrong']),
         weightKg: (j['weightKg'] as num?)?.toDouble(),
+        boxSize: (j['boxSize'] as num?)?.toDouble(),
       );
 }
 

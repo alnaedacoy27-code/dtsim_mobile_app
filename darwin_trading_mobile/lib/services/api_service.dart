@@ -348,6 +348,28 @@ class ApiService {
     } catch (_) {}
   }
 
+  /// Sets the box price of an item; returns the item as saved. [expectedBoxSize] and [expectedOld] are the box size
+  /// and box price shown: if either changed meanwhile nothing is saved (code BOX_PRICE_CHANGED). Other answers:
+  /// APPROVAL_NEEDED / APPROVAL_FAILED (an Admin must approve), AT_OR_BELOW_COST (ask, then send again with
+  /// [confirmedAtOrBelowCost]).
+  static Future<dynamic> changeBoxPrice(
+    int productId, {
+    required double expectedBoxSize,
+    required double? expectedOld,
+    required double newPrice,
+    bool confirmedAtOrBelowCost = false,
+    String? approverUsername,
+    String? approverPassword,
+  }) =>
+      putJson('/api/Products/$productId/box-price', {
+        'expectedBoxSize': expectedBoxSize,
+        'expectedOld': expectedOld,
+        'newPrice': newPrice,
+        'confirmedAtOrBelowCost': confirmedAtOrBelowCost,
+        if (approverUsername != null) 'approverUsername': approverUsername,
+        if (approverPassword != null) 'approverPassword': approverPassword,
+      });
+
   static Future<dynamic> postJson(String path, [Object? body]) =>
       _send('POST', path, body);
 

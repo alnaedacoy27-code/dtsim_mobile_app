@@ -101,4 +101,47 @@ public class BoxAndWeightRulesTests
         Assert.Equal("Use at most 2 decimals (centavos).", BoxRules.PriceProblem(850.005m, 50m, 38m));
         Assert.Equal("The box price cannot be more than buying the same pieces one by one.", BoxRules.PriceProblem(1900.01m, 50m, 38m));
     }
+
+    [Fact]
+    public void BoxRules_AuditText_SameAsTheDesktop()
+    {
+        Assert.Equal("Box price of rod 3.2mm (box of 50): not set -> ₱850.00, approved by Ana",
+            BoxRules.AuditText("rod 3.2mm", 50m, null, 850m, "Ana"));
+        Assert.Equal("Box price of rod (box of 50): ₱850.00 -> ₱1,200.50, approved by Ana",
+            BoxRules.AuditText("rod", 50m, 850m, 1200.5m, "Ana"));
+    }
+
+    [Fact]
+    public void BoxRules_SizeToSave_NullKeeps_ZeroRemoves_KiloNever()
+    {
+        Assert.Equal(50m, BoxRules.SizeToSave(null, 50m, "piece"));    // an older phone app sends none
+        Assert.Null(BoxRules.SizeToSave(0m, 50m, "piece"));            // "not sold by the box"
+        Assert.Equal(24m, BoxRules.SizeToSave(24m, 50m, "piece"));
+        Assert.Null(BoxRules.SizeToSave(24m, 50m, "kilo"));
+        Assert.Null(BoxRules.SizeToSave(null, 50m, "kilo"));
+        Assert.Null(BoxRules.SizeToSave(0m, null, "piece"));
+    }
+
+    [Fact]
+    public void BoxRules_SizeChanged_ClearsThePriceOnlyWhenTheSizeMoves()
+    {
+        Assert.False(BoxRules.SizeChanged(50m, 50m));
+        Assert.False(BoxRules.SizeChanged(50m, 50.000m));
+        Assert.False(BoxRules.SizeChanged(null, null));
+        Assert.True(BoxRules.SizeChanged(50m, 24m));
+        Assert.True(BoxRules.SizeChanged(50m, null));
+        Assert.True(BoxRules.SizeChanged(null, 50m));
+    }
+
+    [Fact]
+    public void BoxRules_MovedMeanwhile_ComparesSizeAndPriceNullSafe()
+    {
+        Assert.False(BoxRules.MovedMeanwhile(50m, 850m, 50m, 850m));
+        Assert.False(BoxRules.MovedMeanwhile(50m, null, 50m, null));
+        Assert.True(BoxRules.MovedMeanwhile(null, null, 50m, null));    // box size removed meanwhile
+        Assert.True(BoxRules.MovedMeanwhile(24m, null, 50m, null));     // box size changed meanwhile
+        Assert.True(BoxRules.MovedMeanwhile(50m, 800m, 50m, 850m));     // box price changed meanwhile
+        Assert.True(BoxRules.MovedMeanwhile(50m, 850m, 50m, null));     // box price set meanwhile
+        Assert.True(BoxRules.MovedMeanwhile(50m, null, 50m, 850m));     // box price cleared meanwhile
+    }
 }

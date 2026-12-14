@@ -4,8 +4,10 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import '../models/inventory_models.dart';
 import '../services/api_service.dart';
 import '../services/session_guard.dart';
+import '../services/box_rules.dart';
 import '../services/units.dart';
 import 'category_dialog.dart';
+import 'products_screen.dart' show formatMoney;
 
 /// Add a new product, or edit an existing one when [product] is given.
 /// Pops with the saved [Product].
@@ -23,6 +25,7 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
   final _measurement = TextEditingController();
   final _barcode = TextEditingController();
   final _threshold = TextEditingController();
+  final _boxSize = TextEditingController();
 
   List<ProductCategory> _categories = [];
   int? _categoryId;
@@ -44,6 +47,7 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
       _barcode.text = p.barcode;
       _threshold.text = qtyNumber(p.lowStockThreshold).replaceAll(',', '');
       _unit = p.unit;
+      if (p.boxSize != null) _boxSize.text = qtyNumber(p.boxSize!).replaceAll(',', '');
       _categoryId = p.categoryId;
       _autoBarcode = false;
     }
@@ -56,6 +60,7 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
     _measurement.dispose();
     _barcode.dispose();
     _threshold.dispose();
+    _boxSize.dispose();
     super.dispose();
   }
 
@@ -116,6 +121,27 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
 
     final useAuto = !_editing && _autoBarcode;
 
+    // items sold per kilo are never sold by the box
+    final box = _unit == unitKilo ? null : parseBoxSize(_boxSize.text);
+
+    // a different box size makes the old box price wrong: say so before it is cleared
+    final p = widget.product;
+    if (p != null && boxPriceWillClear(p.boxSize, box, p.boxPrice)) {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Box price will be cleared'),
+          content: Text('The box price ₱${formatMoney(p.boxPrice!)} will be cleared. '
+              'An Admin must set a new one before boxes can be sold.\n\nSave anyway?'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Save anyway')),
+          ],
+        ),
+      );
+      if (ok != true || !mounted) return;
+    }
+
     setState(() => _saving = true);
     try {
       final body = {
@@ -125,6 +151,8 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
         'barcode': useAuto ? null : _barcode.text.trim(),
         'lowStockThreshold': parseQty(_threshold.text) ?? 0,
         'unit': _unit,
+        // 0 = not sold by the box
+        'boxSize': box ?? 0,
       };
 
       final data = _editing
@@ -305,6 +333,25 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
                 return null;
               },
             ),
+            if (_unit == unitPiece) ...[
+              const SizedBox(height: 14),
+              TextFormField(
+                controller: _boxSize,
+                keyboardType: TextInputType.number,
+                inputFormatters: [
+                  FilteringTextInputFormatter.digitsOnly,
+                  LengthLimitingTextInputFormatter(6),
+                ],
+                decoration: const InputDecoration(
+                  labelText: 'Pieces in a box (optional)',
+                  helperText: 'Fill in when this item is also sold by the box. '
+                      'Changing it clears the box price.',
+                  helperMaxLines: 2,
+                  prefixIcon: Icon(Icons.inventory_outlined),
+                ),
+                validator: (v) => boxSizeProblem(parseBoxSize(v ?? ''), _unit),
+              ),
+            ],
             const SizedBox(height: 22),
             FilledButton.icon(
               onPressed: (_saving || _categories.isEmpty) ? null : _save,

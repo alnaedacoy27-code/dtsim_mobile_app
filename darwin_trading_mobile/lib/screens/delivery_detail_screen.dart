@@ -165,6 +165,7 @@ class _DeliveryDetailScreenState extends State<DeliveryDetailScreen> {
         unit: item.unit,
         title: item.title,
         existing: item,
+        boxSize: item.boxSize,
         allowWeight: !(_b?.isChecking ?? false),
       ),
     );
