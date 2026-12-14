@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../services/brand.dart';
 import '../services/api_service.dart';
 import '../services/tls_pin.dart';
 
@@ -177,7 +178,7 @@ class _ServerSettingsSheetState extends State<_ServerSettingsSheet> {
               Container(
                 width: 40,
                 height: 40,
-                decoration: BoxDecoration(color: _maroonTint, borderRadius: BorderRadius.circular(12)),
+                decoration: BoxDecoration(color: _maroonTint, borderRadius: BorderRadius.circular(Brand.rControl)),
                 child: const Icon(Icons.dns_outlined, color: _maroon, size: 22),
               ),
               const SizedBox(width: 12),
@@ -218,7 +219,7 @@ class _ServerSettingsSheetState extends State<_ServerSettingsSheet> {
               padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
               decoration: BoxDecoration(
                 color: Colors.white,
-                borderRadius: BorderRadius.circular(16),
+                borderRadius: BorderRadius.circular(Brand.rCard),
                 border: Border.all(color: const Color(0xFFE6DADA)),
               ),
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -288,7 +289,7 @@ class _ServerSettingsSheetState extends State<_ServerSettingsSheet> {
       margin: const EdgeInsets.only(bottom: 10),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(Brand.rCard),
         border: Border.all(color: active ? _maroon : const Color(0xFFE6DADA), width: active ? 1.6 : 1),
       ),
       child: Padding(
@@ -427,7 +428,7 @@ class _Pill extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-        decoration: BoxDecoration(color: back, borderRadius: BorderRadius.circular(20)),
+        decoration: BoxDecoration(color: back, borderRadius: BorderRadius.circular(Brand.rTag)),
         child: Text(text, style: TextStyle(color: color, fontSize: 10, fontWeight: FontWeight.w800, letterSpacing: 0.4)),
       );
 }

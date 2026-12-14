@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import '../services/brand.dart';
 import '../models/supplier_models.dart';
 import '../services/api_service.dart';
 import '../services/contact_actions.dart';
@@ -79,7 +80,7 @@ class _SuppliersScreenState extends State<SuppliersScreen> {
 
   void _onSearchChanged(String value) {
     _debounce?.cancel();
-    _debounce = Timer(const Duration(milliseconds: 400), () {
+    _debounce = Timer(const Duration(milliseconds: 250), () {
       _query = value.trim();
       _reload();
     });
@@ -141,14 +142,14 @@ class _SuppliersScreenState extends State<SuppliersScreen> {
               ),
             ),
           ),
-          Expanded(child: _buildList()),
+          Expanded(child: refreshingList(_buildList(), _loading && _items.isNotEmpty)),
         ],
       ),
     );
   }
 
   Widget _buildList() {
-    if (_loading) return const Center(child: CircularProgressIndicator());
+    if (_loading && _items.isEmpty) return const Center(child: CircularProgressIndicator());
 
     if (_error != null) {
       return ListView(
@@ -195,7 +196,7 @@ class _SuppliersScreenState extends State<SuppliersScreen> {
     final maroon = Theme.of(context).colorScheme.primary;
     return Card(
       child: InkWell(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(Brand.rCard),
         onTap: () => _open(s),
         child: Padding(
           padding: const EdgeInsets.fromLTRB(14, 12, 6, 12),
@@ -204,7 +205,7 @@ class _SuppliersScreenState extends State<SuppliersScreen> {
               Container(
                 width: 44,
                 height: 44,
-                decoration: BoxDecoration(color: maroon.withAlpha(24), borderRadius: BorderRadius.circular(12)),
+                decoration: BoxDecoration(color: maroon.withAlpha(24), borderRadius: BorderRadius.circular(Brand.rControl)),
                 child: Icon(Icons.storefront_outlined, color: maroon),
               ),
               const SizedBox(width: 12),

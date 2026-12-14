@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../services/brand.dart';
 import '../models/inventory_models.dart';
 import '../services/api_service.dart';
 import '../services/box_rules.dart';
@@ -314,10 +315,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
 
     return Card(
       child: ListTile(
-        leading: CircleAvatar(
-          backgroundColor: color.withAlpha(30),
-          child: Icon(icon, color: color, size: 20),
-        ),
+        leading: IconTile(icon: icon, color: color, background: color.withAlpha(30), iconSize: 20),
         title: Text(label, style: const TextStyle(fontWeight: FontWeight.w700)),
         subtitle: Text(
           '${_formatDate(m.createdAt)}${m.user == null ? '' : '  ·  ${m.user}'}',

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import '../services/brand.dart';
 import 'package:flutter/services.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import '../models/delivery_models.dart';
@@ -336,7 +337,7 @@ class _DeliveryDetailScreenState extends State<DeliveryDetailScreen> {
                           horizontal: 10, vertical: 4),
                       decoration: BoxDecoration(
                         color: color.withAlpha(30),
-                        borderRadius: BorderRadius.circular(20),
+                        borderRadius: BorderRadius.circular(Brand.rTag),
                       ),
                       child: Text(b.isChecking ? 'CHECKING' : b.isDraft ? 'DRAFT' : 'SENT',
                           style: TextStyle(
@@ -553,7 +554,7 @@ class _ProductPickerPageState extends State<_ProductPickerPage> {
               autofocus: false,
               onChanged: (v) {
                 _debounce?.cancel();
-                _debounce = Timer(const Duration(milliseconds: 400),
+                _debounce = Timer(const Duration(milliseconds: 250),
                     () => _query(v.trim()));
               },
               decoration: const InputDecoration(
@@ -1082,7 +1083,7 @@ class _ItemSheetState extends State<_ItemSheet> {
             padding: const EdgeInsets.fromLTRB(12, 10, 6, 10),
             decoration: BoxDecoration(
               color: _locked ? const Color(0xFFFFF6E5) : const Color(0xFFF2F5F8),
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(Brand.rControl),
             ),
             child: Row(children: [
               Icon(
@@ -1198,7 +1199,7 @@ class _ItemSheetState extends State<_ItemSheet> {
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
                 color: const Color(0xFFFCF2F2),
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(Brand.rControl),
               ),
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 _previewRow(_kilo ? 'Kilos into stock' : 'Pieces into stock',

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../services/brand.dart';
 import '../models/delivery_models.dart';
 import '../services/api_service.dart';
 import '../services/live_sync.dart';
@@ -167,7 +168,7 @@ class _DeliveriesScreenState extends State<DeliveriesScreen> {
               ],
             ),
           ),
-          Expanded(child: _buildList()),
+          Expanded(child: refreshingList(_buildList(), _loading && _batches.isNotEmpty)),
         ],
       ),
     );
@@ -183,7 +184,7 @@ class _DeliveriesScreenState extends State<DeliveriesScreen> {
       );
 
   Widget _buildList() {
-    if (_loading) return const Center(child: CircularProgressIndicator());
+    if (_loading && _batches.isEmpty) return const Center(child: CircularProgressIndicator());
 
     if (_error != null) {
       return ListView(
@@ -259,10 +260,7 @@ class _DeliveriesScreenState extends State<DeliveriesScreen> {
       child: ListTile(
         onTap: () => _open(b),
         contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-        leading: CircleAvatar(
-          backgroundColor: color.withAlpha(30),
-          child: Icon(Icons.local_shipping_outlined, color: color),
-        ),
+        leading: IconTile(icon: Icons.local_shipping_outlined, color: color, background: color.withAlpha(30)),
         title: Text(b.companyName,
             style: const TextStyle(fontWeight: FontWeight.w700)),
         subtitle: Text(
@@ -274,7 +272,7 @@ class _DeliveriesScreenState extends State<DeliveriesScreen> {
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
           decoration: BoxDecoration(
             color: color.withAlpha(30),
-            borderRadius: BorderRadius.circular(20),
+            borderRadius: BorderRadius.circular(Brand.rTag),
           ),
           child: Text(b.isChecking ? 'CHECKING' : b.isDraft ? 'DRAFT' : 'SENT',
               style: TextStyle(

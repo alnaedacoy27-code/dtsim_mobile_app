@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../services/brand.dart';
 import '../models/supplier_models.dart';
 import '../services/api_service.dart';
 import '../services/contact_actions.dart';
@@ -197,16 +198,12 @@ class _SupplierDetailScreenState extends State<SupplierDetailScreen> {
     final enabled = onTap != null;
     return Expanded(
       child: InkWell(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(Brand.rControl),
         onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 8),
           child: Column(children: [
-            CircleAvatar(
-              radius: 22,
-              backgroundColor: enabled ? maroon.withAlpha(24) : const Color(0xFFF0F0F2),
-              child: Icon(icon, color: enabled ? maroon : const Color(0xFFB5BCC4)),
-            ),
+            IconTile(icon: icon, color: enabled ? maroon : const Color(0xFFB5BCC4), background: enabled ? maroon.withAlpha(24) : const Color(0xFFF0F0F2), size: 44),
             const SizedBox(height: 6),
             Text(label, style: TextStyle(fontSize: 12, color: enabled ? null : const Color(0xFFB5BCC4))),
           ]),

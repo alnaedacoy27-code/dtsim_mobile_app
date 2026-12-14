@@ -138,10 +138,10 @@ class _LoginScreenState extends State<LoginScreen> {
                           padding: const EdgeInsets.all(7),
                           decoration: BoxDecoration(
                             color: Colors.white.withAlpha(45),
-                            borderRadius: BorderRadius.circular(20),
+                            borderRadius: BorderRadius.circular(Brand.rCard),
                           ),
                           child: ClipRRect(
-                            borderRadius: BorderRadius.circular(14),
+                            borderRadius: BorderRadius.circular(Brand.rControl),
                             child: Image.memory(appLogoBytes, width: 66, height: 66, gaplessPlayback: true),
                           ),
                         ),
@@ -166,7 +166,7 @@ class _LoginScreenState extends State<LoginScreen> {
               constraints: BoxConstraints(minHeight: size.height - brandHeight - top),
               decoration: const BoxDecoration(
                 color: Colors.white,
-                borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+                borderRadius: BorderRadius.vertical(top: Radius.circular(Brand.rCard)),
               ),
               padding: EdgeInsets.fromLTRB(24, 30, 24, 24 + MediaQuery.of(context).viewInsets.bottom),
               child: Center(
@@ -208,7 +208,7 @@ class _LoginScreenState extends State<LoginScreen> {
                           minimumSize: const Size.fromHeight(54),
                           backgroundColor: Brand.maroon,
                           disabledBackgroundColor: Brand.maroon.withAlpha(150),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Brand.rCard)),
                         ),
                         child: _busy
                             ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
@@ -227,7 +227,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       const SizedBox(height: 18),
                       InkWell(
                         onTap: _busy ? null : _openServerSettings,
-                        borderRadius: BorderRadius.circular(10),
+                        borderRadius: BorderRadius.circular(Brand.rControl),
                         child: Padding(
                           padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
                           child: Row(

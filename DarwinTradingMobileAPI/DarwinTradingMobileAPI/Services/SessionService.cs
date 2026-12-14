@@ -104,12 +104,23 @@ public class SessionService
     // ---------------------------------------------------------------
     // Called on every request: keeps "last seen" fresh and tells us if an
     // administrator ended this session on the desktop.
+    // Most requests only read: "last seen" is written at most every 10 seconds (the desktop counts a
+    // phone as online for 30), so the live check every 5 seconds does not write to the database each time.
     // ---------------------------------------------------------------
     public SessionState Touch(string sessionId)
     {
         try
         {
             using var c = Open();
+
+            using (var look = new MySqlCommand(
+                "SELECT is_active, last_seen >= DATE_SUB(NOW(), INTERVAL 10 SECOND) FROM user_sessions WHERE session_id = @s", c))
+            {
+                look.Parameters.AddWithValue("@s", sessionId);
+                using var r = look.ExecuteReader();
+                if (r.Read() && Convert.ToInt32(r.GetValue(0)) == 1 && !r.IsDBNull(1) && Convert.ToInt32(r.GetValue(1)) == 1)
+                    return SessionState.Active;
+            }
 
             if (Run(c, "UPDATE user_sessions SET last_seen = NOW() WHERE session_id = @s AND is_active = 1",
                     ("@s", sessionId)) > 0)

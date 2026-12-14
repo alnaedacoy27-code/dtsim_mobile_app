@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../services/brand.dart';
 import '../services/api_service.dart';
 import '../services/local_store.dart';
 import 'login_screen.dart';
@@ -30,9 +31,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         body: ListView(padding: const EdgeInsets.all(18), children: [
           Card(
             child: ListTile(
-              leading: const CircleAvatar(
-                  backgroundColor: Color(0xFFFCF2F2),
-                  child: Icon(Icons.person_outline, color: Color(0xFF800000))),
+              leading: const IconTile(icon: Icons.person_outline, color: Color(0xFF800000), background: Color(0xFFFCF2F2)),
               title: Text(LocalStore.displayName,
                   style: const TextStyle(fontWeight: FontWeight.w700)),
               subtitle: Text([

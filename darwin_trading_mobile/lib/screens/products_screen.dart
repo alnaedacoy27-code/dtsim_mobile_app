@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import '../services/brand.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import '../services/units.dart';
 import '../models/inventory_models.dart';
@@ -186,7 +187,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
 
   void _onSearchChanged(String value) {
     _debounce?.cancel();
-    _debounce = Timer(const Duration(milliseconds: 400), () {
+    _debounce = Timer(const Duration(milliseconds: 250), () {
       _query = value.trim();
       _reload();
     });
@@ -334,7 +335,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
               ],
             ),
           ),
-          Expanded(child: _buildList()),
+          Expanded(child: refreshingList(_buildList(), _loading && _items.isNotEmpty)),
         ],
       ),
     );
@@ -350,7 +351,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
       );
 
   Widget _buildList() {
-    if (_loading) {
+    if (_loading && _items.isEmpty) {
       return const Center(child: CircularProgressIndicator());
     }
 
@@ -431,7 +432,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
           height: 44,
           decoration: BoxDecoration(
             color: color.withAlpha(30),
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(Brand.rControl),
           ),
           child: Icon(Icons.inventory_2_outlined, color: color),
         ),

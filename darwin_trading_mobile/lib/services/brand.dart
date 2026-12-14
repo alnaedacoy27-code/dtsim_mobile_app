@@ -12,6 +12,11 @@ class Brand {
   static const alert = Color(0xFFC81E1E); // Theme.AlertRed
   static const alertBack = Color(0xFFFFF0F0); // Theme.AlertBack
   static const green = Color(0xFF16823C); // the "Allowed" / profit green
+
+  // Corner sizes, the same as the desktop (Theme.CardRadius 7, buttons and fields 4-6, status tags 4).
+  static const double rCard = 8; // cards, panels, sheets, dialogs
+  static const double rControl = 6; // buttons, fields, chips, icon boxes
+  static const double rTag = 4; // status tags such as LIVE, Draft, WORKS
   static const onMaroonSoft = Color(0xFFEBCDCD); // the subtitle colour on the maroon login panel
   static const background = Color(0xFFF7F7F8);
 
@@ -46,4 +51,36 @@ class BrandCircles extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant BrandCircles oldDelegate) => false;
+}
+
+/// A list that is reloading keeps its rows on screen with a thin bar on top, instead of going blank:
+/// changing a filter or searching then feels instant.
+Widget refreshingList(Widget list, bool busy) => Stack(children: [
+      list,
+      if (busy)
+        const Positioned(
+          top: 0,
+          left: 0,
+          right: 0,
+          child: LinearProgressIndicator(minHeight: 2, color: Brand.maroon, backgroundColor: Colors.transparent),
+        ),
+    ]);
+
+/// The small tinted square behind a row's icon, with the desktop's corners (was a circle).
+class IconTile extends StatelessWidget {
+  const IconTile({super.key, required this.icon, required this.color, required this.background, this.size = 40, this.iconSize = 22});
+
+  final IconData icon;
+  final Color color;
+  final Color background;
+  final double size;
+  final double iconSize;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        width: size,
+        height: size,
+        decoration: BoxDecoration(color: background, borderRadius: BorderRadius.circular(Brand.rControl)),
+        child: Icon(icon, color: color, size: iconSize),
+      );
 }

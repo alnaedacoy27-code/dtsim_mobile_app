@@ -116,7 +116,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
           children: [
             // ---- welcome card, like the desktop's maroon panel
             ClipRRect(
-              borderRadius: BorderRadius.circular(22),
+              borderRadius: BorderRadius.circular(Brand.rCard),
               child: Container(
                 decoration: const BoxDecoration(
                   gradient: LinearGradient(
@@ -141,7 +141,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       const SizedBox(height: 18),
                       Container(
                         padding: const EdgeInsets.fromLTRB(10, 8, 8, 8),
-                        decoration: BoxDecoration(color: Colors.black.withAlpha(30), borderRadius: BorderRadius.circular(12)),
+                        decoration: BoxDecoration(color: Colors.black.withAlpha(30), borderRadius: BorderRadius.circular(Brand.rControl)),
                         child: Row(children: [
                           Icon(failed ? Icons.cloud_off_outlined : Icons.cloud_done_outlined, color: Colors.white70, size: 17),
                           const SizedBox(width: 7),
@@ -150,7 +150,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                             decoration: BoxDecoration(
                               color: failed ? Colors.white.withAlpha(40) : Colors.white,
-                              borderRadius: BorderRadius.circular(30),
+                              borderRadius: BorderRadius.circular(Brand.rTag),
                             ),
                             child: Row(mainAxisSize: MainAxisSize.min, children: [
                               if (!failed) ...[
@@ -227,7 +227,7 @@ class _OutOfStockBanner extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
         decoration: BoxDecoration(
           color: Brand.alertBack,
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(Brand.rCard),
           border: Border.all(color: Brand.alert.withAlpha(90)),
         ),
         child: Row(children: [
@@ -272,7 +272,7 @@ class _MetricCard extends StatelessWidget {
               Container(
                   width: 34,
                   height: 34,
-                  decoration: BoxDecoration(color: tint, borderRadius: BorderRadius.circular(10)),
+                  decoration: BoxDecoration(color: tint, borderRadius: BorderRadius.circular(Brand.rControl)),
                   child: Icon(icon, color: color, size: 19)),
               const Spacer(),
               if (note != null)
@@ -303,7 +303,7 @@ class _ActionTile extends StatelessWidget {
           leading: Container(
               width: 42,
               height: 42,
-              decoration: BoxDecoration(color: Brand.maroonTint, borderRadius: BorderRadius.circular(12)),
+              decoration: BoxDecoration(color: Brand.maroonTint, borderRadius: BorderRadius.circular(Brand.rControl)),
               child: Icon(icon, color: Brand.maroon)),
           title: Text(title, style: const TextStyle(fontWeight: FontWeight.w700, color: Brand.ink)),
           subtitle: Text(subtitle, style: const TextStyle(fontSize: 12, color: Brand.muted)),

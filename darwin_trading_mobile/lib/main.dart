@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import 'screens/login_screen.dart';
 import 'services/api_service.dart';
+import 'services/brand.dart';
 import 'services/local_store.dart';
 
 Future<void> main() async {
@@ -64,15 +65,15 @@ class DarwinTradingApp extends StatelessWidget {
             vertical: 15,
           ),
           border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(Brand.rControl),
             borderSide: const BorderSide(color: Color(0xFFE4E4E8)),
           ),
           enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(Brand.rControl),
             borderSide: const BorderSide(color: Color(0xFFE4E4E8)),
           ),
           focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(Brand.rControl),
             borderSide: const BorderSide(
               color: maroon,
               width: 1.5,
@@ -84,7 +85,7 @@ class DarwinTradingApp extends StatelessWidget {
           color: Colors.white,
           elevation: 0,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(Brand.rCard),
             side: const BorderSide(color: Color(0xFFE9E6E8)),
           ),
         ),
@@ -96,7 +97,7 @@ class DarwinTradingApp extends StatelessWidget {
             minimumSize: const Size(double.infinity, 50),
             elevation: 0,
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(Brand.rControl),
             ),
             textStyle: const TextStyle(
               fontSize: 15,
@@ -105,13 +106,38 @@ class DarwinTradingApp extends StatelessWidget {
           ),
         ),
 
+        // Flutter's own buttons, chips, sheets and dialogs are very round by default; the desktop's are not.
+        filledButtonTheme: FilledButtonThemeData(
+          style: FilledButton.styleFrom(shape: _controlShape),
+        ),
+        outlinedButtonTheme: OutlinedButtonThemeData(
+          style: OutlinedButton.styleFrom(shape: _controlShape),
+        ),
+        textButtonTheme: TextButtonThemeData(
+          style: TextButton.styleFrom(shape: _controlShape),
+        ),
+        segmentedButtonTheme: SegmentedButtonThemeData(
+          style: SegmentedButton.styleFrom(shape: _controlShape),
+        ),
+        chipTheme: const ChipThemeData(shape: _tagShape),
+        dialogTheme: const DialogThemeData(shape: _cardShape),
+        bottomSheetTheme: const BottomSheetThemeData(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.vertical(top: Radius.circular(Brand.rCard)),
+          ),
+        ),
+        popupMenuTheme: const PopupMenuThemeData(shape: _controlShape),
+        snackBarTheme: const SnackBarThemeData(shape: _controlShape),
+
         navigationBarTheme: const NavigationBarThemeData(
           backgroundColor: Colors.white,
           indicatorColor: lightMaroon,
+          indicatorShape: _controlShape,
           labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
         ),
 
         floatingActionButtonTheme: const FloatingActionButtonThemeData(
+          shape: _cardShape,
           backgroundColor: maroon,
           foregroundColor: Colors.white,
         ),
@@ -121,3 +147,7 @@ class DarwinTradingApp extends StatelessWidget {
     );
   }
 }
+
+const _controlShape = RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(Brand.rControl)));
+const _cardShape = RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(Brand.rCard)));
+const _tagShape = RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(Brand.rTag)));
