@@ -3,9 +3,7 @@ import '../models/inventory_models.dart';
 import '../services/api_service.dart';
 import '../services/session_guard.dart';
 import '../services/live_sync.dart' show productsChanged;
-import '../services/local_store.dart';
 import '../services/units.dart';
-import 'mark_damaged_sheet.dart';
 import 'product_form_screen.dart';
 import 'products_screen.dart' show formatMoney;
 
@@ -89,18 +87,6 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
     ScaffoldMessenger.of(context)
         .showSnackBar(const SnackBar(content: Text('Product updated.')));
     _load();
-  }
-
-  /// Supplier Returns permission (the same switch as on the desktop).
-  bool get _canMarkDamaged => LocalStore.permissions['supplier_returns'] == true;
-
-  Future<void> _markDamaged() async {
-    final done = await showMarkDamagedSheet(context, _product);
-    if (done != true || !mounted) return;
-    productsChanged.value++;
-    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        content: Text('Taken out of stock. Make the refund request letter on the desktop (Supplier Returns).')));
-    _load(showSpinner: false);
   }
 
   Color get _statusColor {
@@ -193,16 +179,6 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                 ),
               ),
             ),
-            if (_canMarkDamaged && p.qtyOnHand > 0) ...[
-              const SizedBox(height: 12),
-              OutlinedButton.icon(
-                onPressed: _markDamaged,
-                icon: const Icon(Icons.report_problem_outlined),
-                label: const Text('Mark damaged / rusted'),
-                style: OutlinedButton.styleFrom(
-                    minimumSize: const Size.fromHeight(48)),
-              ),
-            ],
             const SizedBox(height: 18),
             const Text('Stock movements',
                 style: TextStyle(

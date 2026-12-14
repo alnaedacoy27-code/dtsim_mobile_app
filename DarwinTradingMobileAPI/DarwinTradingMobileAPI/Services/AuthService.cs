@@ -1281,15 +1281,13 @@ public partial class AuthService
                     return BatchExists(c, batchId) ? BatchResult.NotDraft : BatchResult.NotFound;
                 }
 
-                int supplierId;
                 using (var hcmd = MakeCmd(c, tx,
-                    "SELECT batch_no, supplier_id FROM deliveries WHERE id = @b",
+                    "SELECT batch_no FROM deliveries WHERE id = @b",
                     new (string, object?)[] { ("@b", batchId) }))
                 using (var hr = hcmd.ExecuteReader())
                 {
                     hr.Read();
                     batchNo = hr["batch_no"].ToString()!;
-                    supplierId = Convert.ToInt32(hr["supplier_id"]);
                 }
 
                 var items = new List<(int Id, int ProductId, decimal Qty, decimal Cost, decimal Price, decimal LineCost, decimal Profit, string Unit,
@@ -1337,7 +1335,6 @@ public partial class AuthService
                     }
                 }
 
-                bool anyReturn = false;
                 foreach (var it in items)
                 {
                     Exec(c, tx,
@@ -1357,34 +1354,21 @@ public partial class AuthService
                         ("@p", it.ProductId), ("@q", it.Qty), ("@bal", balance),
                         ("@b", batchId), ("@u", user));
 
-                    // over, damaged and wrong items go straight back out, to be returned to the supplier
+                    // over, damaged and wrong items leave the shelf now (the goods go back to the supplier);
+                    // they are no longer tracked as supplier returns on the phone
                     decimal back = 0m;
                     foreach (var (q, reason) in new[] { (it.Over, "over"), (it.Damaged, "damaged"), (it.Wrong, "wrong_item") })
                     {
                         if (q <= 0m) continue;
                         back += q;
-                        anyReturn = true;
-                        string note = "Found when checking " + batchNo;
-                        int returnId;
-                        using (var rcmd = MakeCmd(c, tx, """
-                            INSERT INTO supplier_returns
-                                (product_id, supplier_id, delivery_id, delivery_item_id, po_treatment, qty, unit_cost, reason, note, status, created_by)
-                            VALUES (@p, @s, @d, @i, 'checking', @q, @c, @r, @n, 'pending', @u)
-                            """,
-                            new (string, object?)[] { ("@p", it.ProductId), ("@s", supplierId), ("@d", batchId), ("@i", it.Id),
-                                                      ("@q", q), ("@c", it.Cost), ("@r", reason), ("@n", note), ("@u", user) }))
-                        {
-                            rcmd.ExecuteNonQuery();
-                            returnId = Convert.ToInt32(rcmd.LastInsertedId);
-                        }
                         Exec(c, tx, "UPDATE products SET qty_on_hand = qty_on_hand - @q WHERE id = @p", ("@q", q), ("@p", it.ProductId));
                         balance = Convert.ToDecimal(Scal(c, tx, "SELECT qty_on_hand FROM products WHERE id = @p", ("@p", it.ProductId)));
                         Exec(c, tx, """
                             INSERT INTO inventory_movements
                                 (product_id, movement_type, qty_change, balance_after, reference_type, reference_id, user_id)
-                            VALUES (@p, 'damaged_out', @q, @bal, 'supplier_return', @r, @u)
+                            VALUES (@p, 'damaged_out', @q, @bal, 'delivery', @b, @u)
                             """,
-                            ("@p", it.ProductId), ("@q", -q), ("@bal", balance), ("@r", returnId), ("@u", user));
+                            ("@p", it.ProductId), ("@q", -q), ("@bal", balance), ("@b", batchId), ("@u", user));
                     }
 
                     Exec(c, tx, "UPDATE delivery_items SET qty_remaining = qty - @back WHERE id = @i", ("@back", back), ("@i", it.Id));
@@ -1399,9 +1383,6 @@ public partial class AuthService
                 Exec(c, tx,
                     "UPDATE deliveries SET status = 'sent', sent_by = @u, sent_at = NOW() WHERE id = @b",
                     ("@u", user), ("@b", batchId));
-                // tables without a trigger signal the other laptops and phones by hand
-                if (anyReturn) Exec(c, tx, "INSERT INTO change_log (module) VALUES ('supplier_returns')");
-
                 tx.Commit();
             }
             catch (MySqlException)

@@ -14,7 +14,7 @@ Rules that are not obvious from the code. Keep this file short; update it when a
   `Modules/SchemaUpgrade.vb` and `Db.RequiredSchemaVersion`. Never change tables from here; add a
   schema version on the desktop side first.
 - Tables without a database trigger must signal changes by hand, inside the same transaction:
-  `INSERT INTO change_log (module) VALUES ('<table>')` (see `SupplierReturnService.cs`).
+  `INSERT INTO change_log (module) VALUES ('<table>')` inside the same transaction.
   Phones follow that feed through `GET api/Live/changes`. `audit_trail` and `user_sessions` have no trigger:
   after writing them call `ChangeSignal.Send`, or the desktop's User Monitoring waits for its 30-second refresh.
 
@@ -23,7 +23,6 @@ Rules that are not obvious from the code. Keep this file short; update it when a
 | Here | Desktop (`DTSIMS2`) |
 |---|---|
 | Delivery methods in `Services/AuthService.cs` | `Modules/DeliveryData.vb` |
-| `Services/SupplierReturnService.cs` | `Modules/SupplierReturnData.vb` |
 | `Services/PasswordHasher.cs` (hash and verify) | `Modules/PasswordHasher.vb` |
 | `Services/Units.cs` and `lib/services/units.dart` | the `Units` module in `Modules/InventoryData.vb` |
 | `Services/MobileAccess.cs` | `Modules/Permissions.vb` defaults |

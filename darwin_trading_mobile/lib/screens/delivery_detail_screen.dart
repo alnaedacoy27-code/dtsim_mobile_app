@@ -196,7 +196,7 @@ class _DeliveryDetailScreenState extends State<DeliveryDetailScreen> {
       'Send to inventory',
       'This adds ${b.items.length} item${b.items.length == 1 ? '' : 's'} '
           'to your stock and locks the batch.'
-          '${goesBack > 0 ? ' Over, damaged and wrong items on $goesBack line${goesBack == 1 ? '' : 's'} go to Supplier Returns.' : ''}'
+          '${goesBack > 0 ? ' Over, damaged and wrong items on $goesBack line${goesBack == 1 ? '' : 's'} go back to the supplier.' : ''}'
           ' This cannot be undone.',
       'Send',
     )) {

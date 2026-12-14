@@ -147,8 +147,7 @@ public class ProductService
         if (u != oldUnit && Exists(c, """
                 SELECT 1 FROM products WHERE id = @id AND (qty_on_hand <> 0
                     OR EXISTS (SELECT 1 FROM delivery_items WHERE product_id = @id)
-                    OR EXISTS (SELECT 1 FROM sale_items WHERE product_id = @id)
-                    OR EXISTS (SELECT 1 FROM supplier_returns WHERE product_id = @id))
+                    OR EXISTS (SELECT 1 FROM sale_items WHERE product_id = @id))
                 """, ("@id", id)))
             return new ProductOutcome(ProductResult.UnitLocked, 0,
                 "This item already has stock, deliveries or sales, so it cannot change between per piece and per kilo.");

@@ -21,7 +21,6 @@ Set<String> notifiersFor(List<String> modules) {
         out.addAll(const {'products', 'deliveries', 'suppliers'});
       case 'products':
       case 'categories':
-      case 'supplier_returns':
         out.add('products');
       case 'deliveries':
       case 'delivery_items':

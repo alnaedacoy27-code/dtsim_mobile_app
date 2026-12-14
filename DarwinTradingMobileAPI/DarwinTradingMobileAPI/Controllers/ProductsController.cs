@@ -12,13 +12,10 @@ public class ProductsController : AppControllerBase
 {
     private readonly AuthService _service;
     private readonly ProductService _products;
-    private readonly SupplierReturnService _returns;
-
-    public ProductsController(AuthService service, ProductService products, SupplierReturnService returns)
+    public ProductsController(AuthService service, ProductService products)
     {
         _service = service;
         _products = products;
-        _returns = returns;
     }
 
     public class ProductRequest
@@ -32,17 +29,6 @@ public class ProductsController : AppControllerBase
         public decimal LowStockThreshold { get; set; }
         /// <summary>"piece" or "kilo". Empty on edit = keep the current one.</summary>
         public string? Unit { get; set; }
-    }
-
-    public class DamagedRequest
-    {
-        /// <summary>The delivery line it came from, or 0 when it cannot be traced (then SupplierId).</summary>
-        public int DeliveryItemId { get; set; }
-        public int SupplierId { get; set; }
-        public decimal Qty { get; set; }
-        /// <summary>"damaged" or "rusted".</summary>
-        public string? Reason { get; set; }
-        public string? Note { get; set; }
     }
 
     public class CategoryRequest
@@ -118,31 +104,6 @@ public class ProductsController : AppControllerBase
         if (outcome.Result != ProductResult.Ok) return Fail(outcome);
 
         return Ok(_service.GetProduct(id)?.Product);
-    }
-
-    // GET api/Products/5/damaged   what is needed to mark it damaged / rusted (needs Supplier Returns)
-    [HttpGet("{id:int}/damaged")]
-    public IActionResult GetDamagedSources(int id)
-    {
-        if (!HasAccess("supplier_returns")) return NoAccess();
-        var dto = _returns.GetSources(id);
-        return dto == null ? NotFound(new { message = "Product not found." }) : Ok(dto);
-    }
-
-    // POST api/Products/5/damaged   { deliveryItemId, supplierId, qty, reason, note }
-    [HttpPost("{id:int}/damaged")]
-    public IActionResult MarkDamaged(int id, [FromBody] DamagedRequest r)
-    {
-        if (!HasAccess("supplier_returns")) return NoAccess();
-        var o = _returns.MarkDamaged(id, r.DeliveryItemId, r.SupplierId, r.Qty, r.Reason, r.Note, CurrentUserId());
-        return o.Result switch
-        {
-            ReturnResult.Ok => Ok(new { id = o.Id, message = "Taken out of stock." }),
-            ReturnResult.NotFound => NotFound(new { message = o.Message }),
-            ReturnResult.NotEnoughStock => Conflict(new { code = "NOT_ENOUGH_STOCK", message = o.Message }),
-            ReturnResult.Invalid => BadRequest(new { message = o.Message }),
-            _ => StatusCode(500, new { message = o.Message.Length > 0 ? o.Message : "Something went wrong. Check the API logs." })
-        };
     }
 
     // GET api/Products/categories
