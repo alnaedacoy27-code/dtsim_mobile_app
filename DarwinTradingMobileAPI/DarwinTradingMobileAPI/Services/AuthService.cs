@@ -680,11 +680,13 @@ public partial class AuthService
     // ---------------------------------------------------------------
     // Dashboard
     // ---------------------------------------------------------------
+    // A figure is null when the user may not see it: stock figures need Products, delivery figures need
+    // Delivery (the Dashboard permission gives both). The phone then leaves that tile out.
     public record DashboardSummary(
-        int Products, int LowStock, int OutOfStock,
-        int DeliveriesToday, int Drafts);
+        int? Products, int? LowStock, int? OutOfStock,
+        int? DeliveriesToday, int? Drafts);
 
-    public DashboardSummary GetDashboardSummary()
+    public DashboardSummary GetDashboardSummary(bool stock, bool deliveries)
     {
         using var connection = new MySqlConnection(_connectionString);
         connection.Open();
@@ -705,11 +707,11 @@ public partial class AuthService
         reader.Read();
 
         return new DashboardSummary(
-            Convert.ToInt32(reader[0]),
-            Convert.ToInt32(reader[1]),
-            Convert.ToInt32(reader[2]),
-            Convert.ToInt32(reader[3]),
-            Convert.ToInt32(reader[4]));
+            stock ? Convert.ToInt32(reader[0]) : null,
+            stock ? Convert.ToInt32(reader[1]) : null,
+            stock ? Convert.ToInt32(reader[2]) : null,
+            deliveries ? Convert.ToInt32(reader[3]) : null,
+            deliveries ? Convert.ToInt32(reader[4]) : null);
     }
 
     // ===============================================================

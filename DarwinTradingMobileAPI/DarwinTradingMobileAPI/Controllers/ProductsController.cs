@@ -179,13 +179,17 @@ public class ProductsController : AppControllerBase
         return Ok(new AuthService.CategoryDto(outcome.Id, outcome.Name, 0));
     }
 
-    // GET api/Dashboard/summary (needs the "dashboard" permission)
+    // GET api/Dashboard/summary: the stock figures need Products, the delivery figures need Delivery,
+    // and Dashboard gives both (these are counts the user can already see in those lists, not sales money).
     [HttpGet("~/api/Dashboard/summary")]
     public IActionResult GetDashboardSummary()
     {
-        if (!HasAccess("dashboard")) return NoAccess();
+        bool all = HasAccess("dashboard");
+        bool stock = all || HasAccess("products");
+        bool deliveries = all || HasAccess("delivery");
+        if (!stock && !deliveries) return NoAccess();
 
-        return Ok(_service.GetDashboardSummary());
+        return Ok(_service.GetDashboardSummary(stock, deliveries));
     }
 
     private IActionResult Fail(ProductOutcome o) => o.Result switch

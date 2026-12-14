@@ -76,6 +76,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
     }
   }
 
+  /// The server leaves a figure out (null) when this account may not see it: that tile is not shown.
+  bool _has(String key) => _data?[key] != null;
+
   int _n(String key) => (_data?[key] as num?)?.toInt() ?? 0;
   String _value(String key) => _data == null ? '–' : '${_n(key)}';
 
@@ -169,7 +172,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 ]),
               ),
             ),
-            // The server answers with all the figures together, so either they all show or none do.
+            // Only the figures this account may see come back: stock ones with Products, delivery ones with Delivery.
             if (_data != null) ...[
               const SizedBox(height: 22),
               if (out > 0) ...[
@@ -186,18 +189,23 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 crossAxisSpacing: 12,
                 childAspectRatio: 1.5,
                 children: [
+                  if (_has('products'))
                   _MetricCard(title: 'Products', value: _value('products'), icon: Icons.inventory_2_outlined,
                       tint: Brand.maroonTint, color: Brand.maroon),
+                  if (_has('lowStock'))
                   _MetricCard(title: 'Low stock', value: _value('lowStock'), icon: Icons.warning_amber_rounded,
                       tint: low > 0 ? Brand.alertBack : const Color(0xFFF1F1F2),
                       color: low > 0 ? Brand.alert : Brand.muted,
                       note: _data == null ? null : (low > 0 ? 'Restock' : 'All good')),
+                  if (_has('outOfStock'))
                   _MetricCard(title: 'Out of stock', value: _value('outOfStock'), icon: Icons.remove_shopping_cart_outlined,
                       tint: out > 0 ? Brand.alertBack : const Color(0xFFF1F1F2),
                       color: out > 0 ? Brand.alert : Brand.muted,
                       note: _data == null ? null : (out > 0 ? 'None left' : 'All good')),
+                  if (_has('deliveriesToday'))
                   _MetricCard(title: 'Deliveries today', value: _value('deliveriesToday'), icon: Icons.local_shipping_outlined,
                       tint: const Color(0xFFE9F5EE), color: Brand.green),
+                  if (_has('drafts'))
                   _MetricCard(title: 'Delivery drafts', value: _value('drafts'), icon: Icons.edit_note_rounded,
                       tint: const Color(0xFFFFF4E5), color: const Color(0xFFB7791F),
                       note: _data == null || _n('drafts') == 0 ? null : 'Not sent yet'),
