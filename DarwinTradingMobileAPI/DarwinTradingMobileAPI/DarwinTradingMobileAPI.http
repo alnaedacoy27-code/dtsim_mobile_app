@@ -1,6 +1,7 @@
 @DarwinTradingMobileAPI_HostAddress = http://localhost:5159
 
-GET {{DarwinTradingMobileAPI_HostAddress}}/weatherforecast/
+# Checks that the API can reach the DTSIMS2 database.
+GET {{DarwinTradingMobileAPI_HostAddress}}/api/diagnostics/database
 Accept: application/json
 
 ###
