@@ -22,14 +22,15 @@ Rules that are not obvious from the code. Keep this file short; update it when a
 
 | Here | Desktop (`DTSIMS2`) |
 |---|---|
-| Delivery methods in `Services/AuthService.cs` | `Modules/DeliveryData.vb` |
+| Delivery methods in `Services/AuthService.cs` (incl. deliveries bought by the kilo) | `Modules/DeliveryData.vb` (incl. deliveries bought by the kilo) |
 | `Services/PasswordHasher.cs` (hash and verify) | `Modules/PasswordHasher.vb` |
 | `Services/Units.cs` and `lib/services/units.dart` | the `Units` module in `Modules/InventoryData.vb` |
 | `Services/MobileAccess.cs` | `Modules/Permissions.vb` defaults |
 | Wait after wrong passwords (1, 5, 10, 30 min, then 1 h) in `AuthService.Login`, `UnlockRules.WaitSecondsAfter` | `AuthService.RecordWrongPassword`, `UnlockRules.WaitSecondsAfter` |
 | `Services/UnlockRules.cs`, `Services/UnlockService.cs` (unlock code by text or email; tables `unlock_codes`, `users.email`, settings `smtp_*`) | `Modules/UnlockRules.vb`, `Modules/UnlockService.vb`, `Modules/EmailService.vb` |
 | Supplier price change needs an Admin's approval: `Services/PriceApproval.cs`, `AuthService.VerifySupervisor` | `PriceChangeApproval` in `Forms/Process/PosDialogs.vb`, `SupervisorAuth` in `Modules/PosData.vb` |
-| Box size and box price, and cost by weight (`WeightCost`, `PriceLockRules`, `BoxRules` in `Services/BoxAndWeightRules.cs`; `lib/services/box_rules.dart`, weight cost in `lib/services/units.dart`; `ProductService.UpdateProduct` / `ChangeBoxPrice`, Admin approval via `AppControllerBase.Approve`) | `WeightCost`, `PriceLockRules`, `BoxRules` in `Modules/BoxAndWeightRules.vb`, `ProductData.ChangeBoxPrice`, `ProductRepository.UpdateProduct` / `ChangeBoxPrice`, `BoxPriceDialog` |
+| Box and weight rules: `WeightCost`, `PriceLockRules`, `BoxRules` in `Services/BoxAndWeightRules.cs`; `lib/services/box_rules.dart`; weight cost in `lib/services/units.dart` | `WeightCost`, `PriceLockRules`, `BoxRules` in `Modules/BoxAndWeightRules.vb` |
+| Box size and box price change: `ProductService.UpdateProduct` / `ChangeBoxPrice`, Admin approval via `AppControllerBase.Approve` | `ProductData.ChangeBoxPrice`, `ProductRepository.UpdateProduct`, `BoxPriceDialog` |
 
 ## Server rules
 
