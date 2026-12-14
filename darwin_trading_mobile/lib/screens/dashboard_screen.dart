@@ -98,6 +98,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
             : 'Live from the system · updated ${_updated == null ? '' : _time(_updated!)}';
     final role = Brand.roleText(LocalStore.role);
     final low = _n('lowStock');
+    final out = _n('outOfStock');
     final sections = HomeSections.from(LocalStore.permissions);
 
     return Scaffold(
@@ -168,9 +169,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 ]),
               ),
             ),
-            // The server answers with all four figures together, so either they all show or none do.
+            // The server answers with all the figures together, so either they all show or none do.
             if (_data != null) ...[
               const SizedBox(height: 22),
+              if (out > 0) ...[
+                _OutOfStockBanner(count: out),
+                const SizedBox(height: 16),
+              ],
               const _SectionTitle('Overview'),
               const SizedBox(height: 10),
               GridView.count(
@@ -187,6 +192,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       tint: low > 0 ? Brand.alertBack : const Color(0xFFF1F1F2),
                       color: low > 0 ? Brand.alert : Brand.muted,
                       note: _data == null ? null : (low > 0 ? 'Restock' : 'All good')),
+                  _MetricCard(title: 'Out of stock', value: _value('outOfStock'), icon: Icons.remove_shopping_cart_outlined,
+                      tint: out > 0 ? Brand.alertBack : const Color(0xFFF1F1F2),
+                      color: out > 0 ? Brand.alert : Brand.muted,
+                      note: _data == null ? null : (out > 0 ? 'None left' : 'All good')),
                   _MetricCard(title: 'Deliveries today', value: _value('deliveriesToday'), icon: Icons.local_shipping_outlined,
                       tint: const Color(0xFFE9F5EE), color: Brand.green),
                   _MetricCard(title: 'Delivery drafts', value: _value('drafts'), icon: Icons.edit_note_rounded,
@@ -207,6 +216,33 @@ class _DashboardScreenState extends State<DashboardScreen> {
       ),
     );
   }
+}
+
+/// A red warning above the figures when items have nothing left to sell.
+class _OutOfStockBanner extends StatelessWidget {
+  final int count;
+  const _OutOfStockBanner({required this.count});
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+        decoration: BoxDecoration(
+          color: Brand.alertBack,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: Brand.alert.withAlpha(90)),
+        ),
+        child: Row(children: [
+          const Icon(Icons.error_outline_rounded, color: Brand.alert, size: 22),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              count == 1
+                  ? '1 item is out of stock. It cannot be sold until a delivery comes in.'
+                  : '$count items are out of stock. They cannot be sold until a delivery comes in.',
+              style: const TextStyle(color: Brand.alert, fontWeight: FontWeight.w700, fontSize: 13),
+            ),
+          ),
+        ]),
+      );
 }
 
 /// A section title in maroon, like the group headers on the desktop's home screen.

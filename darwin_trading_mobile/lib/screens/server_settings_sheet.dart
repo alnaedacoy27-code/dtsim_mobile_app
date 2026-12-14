@@ -40,6 +40,23 @@ class _ServerSettingsSheetState extends State<_ServerSettingsSheet> {
     if (!_servers.any((s) => s.url == _active)) {
       _servers = [SavedServer('Main server', _active), ..._servers];
     }
+    // every saved server is checked as soon as the menu opens, so it is clear which ones work
+    WidgetsBinding.instance.addPostFrameCallback((_) => _testAll());
+  }
+
+  /// Checks every saved server at the same time. No questions are asked here: a server whose fingerprint
+  /// was never checked shows "Needs your OK", and its own Test button asks.
+  Future<void> _testAll() async {
+    final servers = List<SavedServer>.of(_servers);
+    setState(() => _testing.addAll(servers.map((s) => s.url)));
+    await Future.wait(servers.map((s) async {
+      final result = await ApiService.testConnection(s.url);
+      if (!mounted) return;
+      setState(() {
+        _testing.remove(s.url);
+        _results[s.url] = result;
+      });
+    }));
   }
 
   @override
@@ -149,165 +166,276 @@ class _ServerSettingsSheetState extends State<_ServerSettingsSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final anyTesting = _testing.isNotEmpty;
     return SafeArea(
       child: SingleChildScrollView(
-        padding: EdgeInsets.fromLTRB(
-            20, 0, 20, 20 + MediaQuery.of(context).viewInsets.bottom),
+        padding: EdgeInsets.fromLTRB(20, 0, 20, 20 + MediaQuery.of(context).viewInsets.bottom),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Text('Server connection',
-                style: TextStyle(
-                    fontSize: 19, fontWeight: FontWeight.w800, color: _ink)),
-            const SizedBox(height: 4),
-            const Text(
-              'Choose which system this app connects to. Use the local address on the same Wi-Fi, or the Tailscale address when you are on a different network.',
-              style: TextStyle(color: Color(0xFF718096), fontSize: 12),
-            ),
-            const SizedBox(height: 14),
-            ..._servers.map(_serverTile),
-            const Divider(height: 30),
-            const Text('Add a server',
-                style: TextStyle(fontWeight: FontWeight.w800, color: _ink)),
-            const SizedBox(height: 10),
-            TextField(
-              controller: _name,
-              maxLength: 40,
-              decoration: const InputDecoration(
-                labelText: 'Name (e.g. Tailscale)',
-                prefixIcon: Icon(Icons.label_outline),
-                counterText: '',
-              ),
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: _url,
-              keyboardType: TextInputType.url,
-              onChanged: (_) => setState(() => _newResult = null),
-              decoration: const InputDecoration(
-                labelText: 'Address (e.g. 100.64.1.2 or 192.168.1.2:5159)',
-                prefixIcon: Icon(Icons.link),
-              ),
-            ),
-            if (_newResult != null) ...[
-              const SizedBox(height: 8),
-              _resultLine(_newResult!),
-            ],
-            const SizedBox(height: 12),
             Row(children: [
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: _testingNew ? null : _testNew,
-                  icon: _testingNew
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2))
-                      : const Icon(Icons.wifi_tethering),
-                  label: const Text('Test'),
-                ),
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(color: _maroonTint, borderRadius: BorderRadius.circular(12)),
+                child: const Icon(Icons.dns_outlined, color: _maroon, size: 22),
               ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: FilledButton.icon(
-                  onPressed: () => _addNew(useNow: true),
-                  icon: const Icon(Icons.check),
-                  label: const Text('Save & use'),
-                ),
+              const SizedBox(width: 12),
+              const Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('Server connection', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: _ink)),
+                  SizedBox(height: 2),
+                  Text('Which system this app talks to',
+                      style: TextStyle(color: _muted, fontSize: 12.5)),
+                ]),
               ),
             ]),
+            const SizedBox(height: 10),
+            const Text(
+              'Use the local address when you are on the shop Wi-Fi, and the Tailscale address when you are somewhere else.',
+              style: TextStyle(color: _muted, fontSize: 12),
+            ),
+            const SizedBox(height: 18),
+
+            // ---- saved servers
+            Row(children: [
+              Text('SAVED SERVERS (${_servers.length})',
+                  style: const TextStyle(fontSize: 11.5, letterSpacing: 1.1, fontWeight: FontWeight.w800, color: _muted)),
+              const Spacer(),
+              TextButton.icon(
+                onPressed: anyTesting ? null : _testAll,
+                style: TextButton.styleFrom(foregroundColor: _maroon, visualDensity: VisualDensity.compact),
+                icon: const Icon(Icons.refresh_rounded, size: 18),
+                label: const Text('Test all', style: TextStyle(fontWeight: FontWeight.w700)),
+              ),
+            ]),
+            const SizedBox(height: 6),
+            ..._servers.map(_serverCard),
+
+            // ---- add a server
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: const Color(0xFFE6DADA)),
+              ),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                const Row(children: [
+                  Icon(Icons.add_circle_outline, color: _maroon, size: 20),
+                  SizedBox(width: 8),
+                  Text('Add a server', style: TextStyle(fontWeight: FontWeight.w800, color: _ink, fontSize: 15)),
+                ]),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _name,
+                  maxLength: 40,
+                  decoration: const InputDecoration(
+                    labelText: 'Name (e.g. Tailscale)',
+                    prefixIcon: Icon(Icons.label_outline),
+                    counterText: '',
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: _url,
+                  keyboardType: TextInputType.url,
+                  onChanged: (_) => setState(() => _newResult = null),
+                  decoration: const InputDecoration(
+                    labelText: 'Address (e.g. 100.64.1.2 or 192.168.1.2:5159)',
+                    prefixIcon: Icon(Icons.link),
+                  ),
+                ),
+                if (_newResult != null) ...[
+                  const SizedBox(height: 10),
+                  _resultLine(_newResult!),
+                ],
+                const SizedBox(height: 12),
+                Row(children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: _testingNew ? null : _testNew,
+                      icon: _testingNew ? const _Spinner() : const Icon(Icons.wifi_tethering, size: 18),
+                      label: const Text('Test'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: FilledButton.icon(
+                      onPressed: () => _addNew(useNow: true),
+                      icon: const Icon(Icons.check, size: 18),
+                      label: const Text('Save & use'),
+                    ),
+                  ),
+                ]),
+              ]),
+            ),
           ],
         ),
       ),
     );
   }
 
-  Widget _serverTile(SavedServer s) {
+  /// One saved server: whether it works (tested by itself when the menu opens), and Test / Use / Remove.
+  Widget _serverCard(SavedServer s) {
     final active = s.url == _active;
     final testing = _testing.contains(s.url);
     final result = _results[s.url];
+    final status = _statusOf(testing, result);
 
-    return Card(
-      margin: const EdgeInsets.only(bottom: 8),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: BorderSide(
-          color: active ? const Color(0xFF800000) : Colors.transparent,
-          width: 1.5,
-        ),
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: active ? _maroon : const Color(0xFFE6DADA), width: active ? 1.6 : 1),
       ),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 10, 6, 10),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(children: [
-              Icon(
-                active ? Icons.radio_button_checked : Icons.radio_button_off,
-                color: active ? const Color(0xFF800000) : const Color(0xFF9AA7B5),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: InkWell(
-                  onTap: active ? null : () => _use(s),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(s.name,
-                          style: const TextStyle(fontWeight: FontWeight.w700)),
-                      Text(s.url,
-                          style: const TextStyle(
-                              fontSize: 12, color: Color(0xFF718096))),
-                    ],
-                  ),
-                ),
-              ),
-              IconButton(
-                tooltip: 'Test connection',
-                onPressed: testing ? null : () => _test(s),
-                icon: testing
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2))
-                    : const Icon(Icons.wifi_tethering),
-              ),
-              if (_servers.length > 1 && !active)
-                IconButton(
-                  tooltip: 'Remove',
-                  onPressed: () => _delete(s),
-                  icon: const Icon(Icons.delete_outline),
-                ),
-            ]),
-            if (result != null)
-              Padding(
-                padding: const EdgeInsets.only(left: 34, top: 4, right: 8),
-                child: _resultLine(result),
-              ),
+        padding: const EdgeInsets.fromLTRB(14, 12, 8, 10),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Padding(padding: const EdgeInsets.only(top: 5), child: _StatusDot(status)),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Wrap(spacing: 8, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                  Text(s.name, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: _ink)),
+                  if (active) const _Pill('IN USE', _maroon, _maroonTint),
+                ]),
+                const SizedBox(height: 2),
+                Text(s.url, style: const TextStyle(fontSize: 12, color: _muted)),
+              ]),
+            ),
+            _StatusPill(status),
+          ]),
+          if (result != null && !testing) ...[
+            const SizedBox(height: 8),
+            Padding(padding: const EdgeInsets.only(left: 20, right: 6), child: _resultLine(result)),
           ],
-        ),
+          const SizedBox(height: 8),
+          Row(children: [
+            const SizedBox(width: 14),
+            OutlinedButton.icon(
+              onPressed: testing ? null : () => _test(s),
+              style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact),
+              icon: testing ? const _Spinner() : const Icon(Icons.wifi_tethering, size: 17),
+              label: Text(testing ? 'Testing…' : 'Test'),
+            ),
+            const SizedBox(width: 8),
+            if (!active)
+              FilledButton.icon(
+                onPressed: () => _use(s),
+                style: FilledButton.styleFrom(visualDensity: VisualDensity.compact),
+                icon: const Icon(Icons.check, size: 17),
+                label: const Text('Use this one'),
+              ),
+            const Spacer(),
+            if (_servers.length > 1 && !active)
+              IconButton(
+                tooltip: 'Remove this server',
+                onPressed: () => _confirmDelete(s),
+                icon: const Icon(Icons.delete_outline, color: _muted),
+              ),
+          ]),
+        ]),
       ),
     );
   }
 
-  Widget _resultLine(ConnectionTestResult r) => Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(
-            r.ok ? Icons.check_circle_outline : Icons.error_outline,
-            size: 16,
-            color: r.ok ? const Color(0xFF159477) : const Color(0xFFC0392B),
-          ),
-          const SizedBox(width: 6),
-          Expanded(
-            child: Text(
-              r.message,
-              style: TextStyle(
-                fontSize: 12,
-                color: r.ok ? const Color(0xFF159477) : const Color(0xFFC0392B),
-              ),
-            ),
-          ),
+  static _Status _statusOf(bool testing, ConnectionTestResult? r) {
+    if (testing) return _Status.testing;
+    if (r == null) return _Status.untested;
+    if (r.ok) return _Status.works;
+    if (r.fingerprint != null) return _Status.needsTrust;
+    return _Status.fails;
+  }
+
+  Future<void> _confirmDelete(SavedServer s) async {
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Remove this server?'),
+        content: Text('${s.name}\n${s.url}\n\nYou can add it again later.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Remove')),
         ],
+      ),
+    );
+    if (yes == true) await _delete(s);
+  }
+
+  Widget _resultLine(ConnectionTestResult r) {
+    final color = r.ok ? _green : (r.fingerprint != null ? _amber : _red);
+    return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Icon(r.ok ? Icons.check_circle_outline : (r.fingerprint != null ? Icons.verified_user_outlined : Icons.error_outline),
+          size: 16, color: color),
+      const SizedBox(width: 6),
+      Expanded(
+        child: Text(
+          r.fingerprint != null ? 'This server needs your OK first. Tap Test to compare its fingerprint with the PC.' : r.message,
+          style: TextStyle(fontSize: 12, color: color),
+        ),
+      ),
+    ]);
+  }
+}
+
+const _maroon = Color(0xFF800000);
+const _maroonTint = Color(0xFFF7E8E8);
+const _muted = Color(0xFF718096);
+const _green = Color(0xFF159477);
+const _red = Color(0xFFC0392B);
+const _amber = Color(0xFFB7791F);
+
+enum _Status { untested, testing, works, fails, needsTrust }
+
+class _StatusDot extends StatelessWidget {
+  final _Status status;
+  const _StatusDot(this.status);
+  @override
+  Widget build(BuildContext context) {
+    if (status == _Status.testing) return const _Spinner(size: 10);
+    final color = switch (status) {
+      _Status.works => _green,
+      _Status.fails => _red,
+      _Status.needsTrust => _amber,
+      _ => const Color(0xFFB8C2CC),
+    };
+    return Container(width: 10, height: 10, decoration: BoxDecoration(color: color, shape: BoxShape.circle));
+  }
+}
+
+class _StatusPill extends StatelessWidget {
+  final _Status status;
+  const _StatusPill(this.status);
+  @override
+  Widget build(BuildContext context) => switch (status) {
+        _Status.works => const _Pill('WORKS', _green, Color(0xFFE6F4EF)),
+        _Status.fails => const _Pill('NOT REACHABLE', _red, Color(0xFFFBEAEA)),
+        _Status.needsTrust => const _Pill('NEEDS YOUR OK', _amber, Color(0xFFFFF4E5)),
+        _Status.testing => const _Pill('CHECKING', _muted, Color(0xFFF1F1F2)),
+        _Status.untested => const _Pill('NOT TESTED', _muted, Color(0xFFF1F1F2)),
+      };
+}
+
+class _Pill extends StatelessWidget {
+  final String text;
+  final Color color, back;
+  const _Pill(this.text, this.color, this.back);
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+        decoration: BoxDecoration(color: back, borderRadius: BorderRadius.circular(20)),
+        child: Text(text, style: TextStyle(color: color, fontSize: 10, fontWeight: FontWeight.w800, letterSpacing: 0.4)),
       );
+}
+
+class _Spinner extends StatelessWidget {
+  final double size;
+  const _Spinner({this.size = 16});
+  @override
+  Widget build(BuildContext context) =>
+      SizedBox(width: size, height: size, child: const CircularProgressIndicator(strokeWidth: 2));
 }
