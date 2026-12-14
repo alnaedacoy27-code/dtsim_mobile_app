@@ -15,6 +15,17 @@ public class BoxAndWeightRulesTests
     }
 
     [Fact]
+    public void WeightCost_RoundsHalfAwayFromZero_SameAsThePhone()
+    {
+        // the same cases as darwin_trading_mobile/test/units_test.dart ("bought by weight")
+        Assert.Equal(0.03m, WeightCost.LineCost(0.125m, 0.25m));
+        Assert.Equal(0.13m, WeightCost.LineCost(0.5m, 0.25m));
+        Assert.Equal(4398.90m, WeightCost.LineCost(72.125m, 60.99m));
+        Assert.Equal(0.0013m, WeightCost.UnitCost(8m, 1m, 0.01m));
+        Assert.Equal(0m, WeightCost.UnitCost(0m, 72m, 60m));
+    }
+
+    [Fact]
     public void WeightCost_Problems()
     {
         Assert.NotEqual("", WeightCost.Problem(2.5m, 72m, 60m));

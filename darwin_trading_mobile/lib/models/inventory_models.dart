@@ -29,7 +29,11 @@ class Product {
     required this.lowStockThreshold,
     required this.status,
     this.unit = unitPiece,
+    this.boxSize,
   });
+
+  /// Pieces in one box when the item is sold by the box (null when it is not, or the server does not say yet).
+  final double? boxSize;
 
   bool get isKilo => isKiloUnit(unit);
 
@@ -45,6 +49,7 @@ class Product {
         lowStockThreshold: (json['lowStockThreshold'] as num?)?.toDouble() ?? 0,
         status: (json['status'] ?? 'in').toString(),
         unit: normalizeUnit(json['unit']),
+        boxSize: (json['boxSize'] as num?)?.toDouble(),
       );
 }
 

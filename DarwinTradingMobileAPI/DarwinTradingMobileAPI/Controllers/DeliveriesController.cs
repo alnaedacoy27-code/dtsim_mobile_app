@@ -27,11 +27,14 @@ public class DeliveriesController : AppControllerBase
     public class ItemRequest
     {
         public int ProductId { get; set; }
-        /// <summary>Pieces, kilos (up to 3 decimals) or whole packs.</summary>
+        /// <summary>Pieces, kilos (up to 3 decimals) or whole packs. By weight ("kilo"): the pieces received.</summary>
         public decimal Quantity { get; set; }
-        public string CostMode { get; set; } = "piece";   // "piece" or "pack"
+        public string CostMode { get; set; } = "piece";   // "piece", "pack" or "kilo"
         /// <summary>Pieces in one pack, or kilos in one sack / bag.</summary>
         public decimal PackSize { get; set; } = 1;
+        /// <summary>By weight ("kilo") only: the total kilos on the supplier's receipt (up to 3 decimals).</summary>
+        public decimal WeightKg { get; set; }
+        /// <summary>Cost of one piece / kilo / pack; by weight ("kilo"): the price of one kilo.</summary>
         public decimal EnteredCost { get; set; }
         public decimal Price { get; set; }
         public bool CostChangeConfirmed { get; set; }
@@ -73,12 +76,13 @@ public class DeliveriesController : AppControllerBase
         return Ok(batch);
     }
 
-    // GET api/Deliveries/5/last-price/12   (last price from this supplier for a product)
+    // GET api/Deliveries/5/last-price/12?mode=kilo   (last price from this supplier for a product)
+    // mode "kilo": the last line bought by weight; anything else (or none): the last piece or pack line.
     [HttpGet("{id:int}/last-price/{productId:int}")]
-    public IActionResult GetLastPrice(int id, int productId)
+    public IActionResult GetLastPrice(int id, int productId, [FromQuery] string? mode)
     {
         if (!HasAccess("delivery")) return NoAccess();
-        var last = _service.GetLastSupplierPrice(id, productId);
+        var last = _service.GetLastSupplierPrice(id, productId, mode);
         if (last == null) return Ok(new { found = false });
         return Ok(last);
     }
@@ -125,12 +129,19 @@ public class DeliveriesController : AppControllerBase
     {
         if (!HasAccess("delivery")) return NoAccess();
 
+        // a by-weight line with numbers that cannot be used says what is wrong, in plain words
+        if (r.CostMode == "kilo")
+        {
+            var weightProblem = WeightCost.Problem(r.Quantity, r.WeightKg, r.EnteredCost);
+            if (weightProblem.Length > 0) return BadRequest(new { message = weightProblem });
+        }
+
         var approval = Approve(r.CostChangeConfirmed, r.ApproverUsername, r.ApproverPassword, out var approver);
         if (approval != null) return approval;
 
         var result = _service.SaveDeliveryItem(
             id, r.ProductId, r.Quantity, r.CostMode, r.PackSize,
-            r.EnteredCost, r.Price, r.CostChangeConfirmed, CurrentUserId(), approver);
+            r.EnteredCost, r.Price, r.CostChangeConfirmed, CurrentUserId(), approver, r.WeightKg);
 
         return result == BatchResult.Ok ? Ok(new { message = "Saved." }) : Problem(result);
     }

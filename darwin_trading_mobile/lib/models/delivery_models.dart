@@ -85,9 +85,9 @@ class DeliveryItem {
   final String category;
   final double qty; // always in pieces, or kilos for an item sold per kilo
   final double costPrice; // per piece / per kg
-  final String costMode; // piece | pack
+  final String costMode; // piece | pack | kilo (an item sold per piece, bought by weight)
   final double packSize; // pieces (or kilos) in one pack
-  final double enteredCost;
+  final double enteredCost; // per piece / kg / pack; the price of one kilo when bought by weight
   final double sellingPrice;
   final double lineCost;
   final double expectedProfit;
@@ -111,6 +111,7 @@ class DeliveryItem {
     this.qtyOver = 0,
     this.qtyDamaged = 0,
     this.qtyWrong = 0,
+    this.weightKg,
   });
 
   /// 'piece' or 'kilo'.
@@ -120,11 +121,15 @@ class DeliveryItem {
   final double qtyDamaged;
   final double qtyWrong;
 
+  /// Bought by weight: the total kilos on the supplier's receipt (null for every other line).
+  final double? weightKg;
+
   /// What arrived minus what goes back to the supplier.
   double get good => qty - qtyOver - qtyDamaged - qtyWrong;
   bool get isKilo => isKiloUnit(unit);
 
   bool get byPack => costMode == 'pack';
+  bool get byWeight => costMode == 'kilo' && weightKg != null;
 
   /// What the user typed as the quantity (whole packs when costing by pack).
   double get enteredQty => byPack && packSize > 0 ? (qty / packSize).roundToDouble() : qty;
@@ -150,6 +155,7 @@ class DeliveryItem {
         qtyOver: _d(j['qtyOver']),
         qtyDamaged: _d(j['qtyDamaged']),
         qtyWrong: _d(j['qtyWrong']),
+        weightKg: (j['weightKg'] as num?)?.toDouble(),
       );
 }
 
@@ -269,16 +275,21 @@ String checkNote(DeliveryItem i) {
   return parts.join(', ');
 }
 
+/// What this supplier charged last time for a line of the same kind: by weight ('kilo'), or per piece / pack.
 class LastPrice {
   final double costPrice; // per piece
-  final String costMode;
+  final String costMode; // piece | pack | kilo
   final double packSize;
-  final double enteredCost;
+  final double enteredCost; // the price of one kilo when bought by weight
   final double sellingPrice;
   final String batchNo;
+  final double? weightKg; // bought by weight: the total kilos that time
 
   const LastPrice(this.costPrice, this.costMode, this.packSize,
-      this.enteredCost, this.sellingPrice, this.batchNo);
+      this.enteredCost, this.sellingPrice, this.batchNo, [this.weightKg]);
+
+  /// What the price lock compares: the price per kilo when bought by weight, otherwise the cost per piece.
+  double get lockValue => priceLockValue(costMode, costPrice, enteredCost);
 
   factory LastPrice.fromJson(Map<String, dynamic> j) => LastPrice(
         _d(j['costPrice']),
@@ -287,5 +298,6 @@ class LastPrice {
         _d(j['enteredCost']),
         _d(j['sellingPrice']),
         _s(j['batchNo']),
+        (j['weightKg'] as num?)?.toDouble(),
       );
 }

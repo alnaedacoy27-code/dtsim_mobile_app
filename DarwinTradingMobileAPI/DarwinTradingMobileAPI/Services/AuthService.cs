@@ -718,12 +718,15 @@ public partial class AuthService
         string CompanyName, string CompanyAddress, string Contact, int ItemCount);
 
     // What was found over, damaged or wrong is kept on each line of every delivery.
+    // CostMode "kilo" (bought by weight): WeightKg is the total kilos on the supplier's receipt and
+    // EnteredCost the price of one kilo; null for every other line.
     public record DeliveryItemDto(
         int Id, int ProductId, string Name, string Measurement, string Barcode,
         string Category, decimal Qty, decimal QtyRemaining, decimal CostPrice,
         string CostMode, decimal PackSize, decimal EnteredCost, decimal SellingPrice,
         decimal LineCost, decimal ExpectedProfit, string Unit,
-        decimal QtyOver = 0m, decimal QtyDamaged = 0m, decimal QtyWrong = 0m);
+        decimal QtyOver = 0m, decimal QtyDamaged = 0m, decimal QtyWrong = 0m,
+        decimal? WeightKg = null);
 
     public record BatchDetailDto(
         int Id, string BatchNo, string Status, DateTime DeliveryDate, int SupplierId,
@@ -733,7 +736,8 @@ public partial class AuthService
 
     public record LastPriceDto(
         decimal CostPrice, string CostMode, decimal PackSize, decimal EnteredCost,
-        decimal SellingPrice, string BatchNo, DateTime DeliveryDate, string CompanyName);
+        decimal SellingPrice, string BatchNo, DateTime DeliveryDate, string CompanyName,
+        decimal? WeightKg = null);
 
     public record BatchOutcome(BatchResult Result, int Id = 0, string BatchNo = "");
 
@@ -928,7 +932,7 @@ public partial class AuthService
             SELECT di.id, di.product_id, p.name, p.measurement, p.barcode, p.unit, c.name AS category,
                    di.qty, di.qty_remaining, di.cost_price, di.cost_mode, di.pack_size,
                    di.entered_cost, di.selling_price, di.line_cost, di.expected_profit,
-                   di.qty_over, di.qty_damaged, di.qty_wrong
+                   di.qty_over, di.qty_damaged, di.qty_wrong, di.weight_kg
             FROM delivery_items di
             INNER JOIN products p ON p.id = di.product_id
             INNER JOIN categories c ON c.id = p.category_id
@@ -959,7 +963,8 @@ public partial class AuthService
                     Units.Normalize(r["unit"]),
                     Convert.ToDecimal(r["qty_over"]),
                     Convert.ToDecimal(r["qty_damaged"]),
-                    Convert.ToDecimal(r["qty_wrong"])));
+                    Convert.ToDecimal(r["qty_wrong"]),
+                    r["weight_kg"] is DBNull ? null : Convert.ToDecimal(r["weight_kg"])));
             }
         }
 
@@ -968,24 +973,33 @@ public partial class AuthService
             company, address, contact, createdBy, sentBy, items);
     }
 
-    // What this supplier company charged the last time it delivered this item.
+    // What this supplier company charged the last time it delivered this item (a batch that was sent).
+    // Only a line of the same kind counts (@k): a by-weight line ("kilo") is compared with a by-weight line
+    // (price per kilo), a piece or pack line ("each") with a piece or pack line (cost per piece).
+    // The same query as the desktop's DeliveryRepository.LastPriceSql.
     private const string LastPriceSql = """
-        SELECT di.cost_price, di.cost_mode, di.pack_size, di.entered_cost,
+        SELECT di.cost_price, di.cost_mode, di.pack_size, di.entered_cost, di.weight_kg,
                di.selling_price, d.batch_no, d.delivery_date, s.company_name
         FROM delivery_items di
         INNER JOIN deliveries d ON d.id = di.delivery_id AND d.status = 'sent'
         INNER JOIN suppliers s ON s.id = d.supplier_id
-        WHERE di.product_id = @p AND s.company_name =
+        WHERE di.product_id = @p
+          AND (CASE WHEN di.cost_mode = 'kilo' THEN 'kilo' ELSE 'each' END) = @k
+          AND s.company_name =
               (SELECT s2.company_name FROM deliveries d2
                INNER JOIN suppliers s2 ON s2.id = d2.supplier_id WHERE d2.id = @b)
         ORDER BY d.sent_at DESC, d.id DESC
         LIMIT 1
         """;
 
+    // costMode: "kilo" reads the last by-weight line, anything else the last piece or pack line.
     private static LastPriceDto? ReadLastPrice(
-        MySqlConnection c, MySqlTransaction? tx, int batchId, int productId)
+        MySqlConnection c, MySqlTransaction? tx, int batchId, int productId, string? costMode)
     {
-        using var cmd = MakeCmd(c, tx, LastPriceSql, new (string, object?)[] { ("@p", productId), ("@b", batchId) });
+        using var cmd = MakeCmd(c, tx, LastPriceSql, new (string, object?)[]
+        {
+            ("@p", productId), ("@b", batchId), ("@k", PriceLockRules.Kind(costMode)),
+        });
         using var r = cmd.ExecuteReader();
         if (!r.Read()) return null;
 
@@ -997,13 +1011,14 @@ public partial class AuthService
             Convert.ToDecimal(r["selling_price"]),
             r["batch_no"].ToString()!,
             Convert.ToDateTime(r["delivery_date"]),
-            r["company_name"].ToString()!);
+            r["company_name"].ToString()!,
+            r["weight_kg"] is DBNull ? null : Convert.ToDecimal(r["weight_kg"]));
     }
 
-    public LastPriceDto? GetLastSupplierPrice(int batchId, int productId)
+    public LastPriceDto? GetLastSupplierPrice(int batchId, int productId, string? costMode = null)
     {
         using var c = OpenDb();
-        return ReadLastPrice(c, null, batchId, productId);
+        return ReadLastPrice(c, null, batchId, productId, costMode);
     }
 
     // ---------------- batches ----------------
@@ -1091,15 +1106,19 @@ public partial class AuthService
     }
 
     // ---------------- lines ----------------
+    // costMode "kilo":  (an item sold per piece, bought by weight) quantity is the pieces received, weightKg the total kilos
+    //                   on the supplier's receipt and enteredCost the price of ONE kilo. The whole weight is paid for.
     // costMode "piece": quantity is pieces (or kilos, for an item sold per kilo), enteredCost is the cost of ONE piece / kilo.
     // costMode "pack":  quantity is whole packs, packSize is the pieces (or kilos) in one pack, enteredCost is the cost of ONE pack.
     // Same rules as the desktop DeliveryRepository.SaveItem.
     public BatchResult SaveDeliveryItem(
         int batchId, int productId, decimal quantity, string costMode, decimal packSize,
-        decimal enteredCost, decimal price, bool costChangeConfirmed, int userId, string? approverName = null)
+        decimal enteredCost, decimal price, bool costChangeConfirmed, int userId, string? approverName = null,
+        decimal weightKg = 0m)
     {
         // approverName: the Admin or Superadmin who approved a supplier price change (null when nobody did)
         bool byPack = costMode == "pack";
+        bool byKilo = costMode == "kilo";
         if (!byPack) packSize = 1m;
 
         string unit;
@@ -1112,7 +1131,14 @@ public partial class AuthService
         bool kilo = Units.IsKilo(unit);
 
         if (enteredCost <= 0m || price <= 0m) return BatchResult.Invalid;
-        if (byPack)
+        if (byKilo)
+        {
+            // only an item sold per piece can be bought by weight, and the numbers must make sense
+            if (kilo) return BatchResult.Invalid;
+            if (WeightCost.Problem(quantity, weightKg, enteredCost).Length > 0) return BatchResult.Invalid;
+            if (Units.Problem(quantity, unit) != null) return BatchResult.Invalid;
+        }
+        else if (byPack)
         {
             // whole packs; a pack holds at least 2 pieces, or any weight for kilos (a 25 kg sack)
             if (quantity <= 0m || quantity != Math.Truncate(quantity)) return BatchResult.Invalid;
@@ -1125,16 +1151,21 @@ public partial class AuthService
 
         decimal pieces = quantity * packSize;
         if (pieces != Units.Round(pieces, unit) || Units.Problem(pieces, unit) != null) return BatchResult.Invalid;
-        decimal unitCost = byPack
-            ? Math.Round(enteredCost / packSize, 4, MidpointRounding.AwayFromZero)
-            : enteredCost;
+        decimal unitCost = byKilo
+            ? WeightCost.UnitCost(quantity, weightKg, enteredCost)
+            : byPack
+                ? Math.Round(enteredCost / packSize, 4, MidpointRounding.AwayFromZero)
+                : enteredCost;
         if (unitCost < 0.0001m) return BatchResult.Invalid;
 
-        decimal lineCost = Math.Round(
-            byPack ? quantity * enteredCost : pieces * enteredCost,
-            2, MidpointRounding.AwayFromZero);
+        decimal lineCost = byKilo
+            ? WeightCost.LineCost(weightKg, enteredCost)
+            : Math.Round(byPack ? quantity * enteredCost : pieces * enteredCost, 2, MidpointRounding.AwayFromZero);
         decimal profit = Units.LineTotal(pieces, price) - lineCost;
-        string modeText = byPack ? "pack" : "piece";
+        string modeText = byKilo ? "kilo" : byPack ? "pack" : "piece";
+        object? weightValue = byKilo ? weightKg : null;
+        // like with like: the price per kilo for a by-weight line, the cost per piece for the others
+        decimal nowValue = PriceLockRules.ComparedValue(modeText, unitCost, enteredCost);
 
         LastPriceDto? last;
         string batchNo;
@@ -1151,26 +1182,34 @@ public partial class AuthService
                     return BatchExists(c, batchId) ? BatchResult.NotDraft : BatchResult.NotFound;
                 }
 
-                // the cost is locked to what this supplier charged last time (per piece). A different cost
-                // needs the change confirmed AND approved by an Admin or the Superadmin, unless it is the cost
-                // this line already has (approved when it was saved).
-                last = ReadLastPrice(c, tx, batchId, productId);
+                // Only a 'draft' changes here (IsDraft), so a batch being checked against an order, which re-costs
+                // its lines per piece, never gets a by-weight line: the desktop refuses that the same way.
+
+                // the cost is locked to what this supplier charged last time for a line of the same kind (per
+                // piece, or per kilo when bought by weight). A different cost needs the change confirmed AND
+                // approved by an Admin or the Superadmin, unless it is the cost this line already has (approved
+                // when it was saved).
+                last = ReadLastPrice(c, tx, batchId, productId, modeText);
+                decimal? lastValue = last == null
+                    ? null
+                    : PriceLockRules.ComparedValue(last.CostMode, last.CostPrice, last.EnteredCost);
 
                 object? existing = null;
-                decimal? keptCost = null;
+                decimal? keptValue = null;
                 using (var ecmd = MakeCmd(c, tx,
-                    "SELECT id, cost_price FROM delivery_items WHERE delivery_id = @b AND product_id = @p LIMIT 1",
+                    "SELECT id, cost_price, cost_mode, entered_cost FROM delivery_items WHERE delivery_id = @b AND product_id = @p LIMIT 1",
                     new (string, object?)[] { ("@b", batchId), ("@p", productId) }))
                 using (var er = ecmd.ExecuteReader())
                 {
                     if (er.Read())
                     {
                         existing = er["id"];
-                        keptCost = Convert.ToDecimal(er["cost_price"]);
+                        keptValue = PriceApproval.KeptValue(modeText, er["cost_mode"].ToString(),
+                            Convert.ToDecimal(er["cost_price"]), Convert.ToDecimal(er["entered_cost"]));
                     }
                 }
 
-                if (PriceApproval.NeedsApproval(unitCost, last?.CostPrice, keptCost))
+                if (PriceApproval.NeedsApproval(nowValue, lastValue, keptValue))
                 {
                     if (!costChangeConfirmed)
                     {
@@ -1190,24 +1229,24 @@ public partial class AuthService
                     Exec(c, tx, """
                         UPDATE delivery_items SET qty = @q, cost_price = @c, cost_mode = @m,
                                pack_size = @k, entered_cost = @e, selling_price = @s,
-                               line_cost = @lc, expected_profit = @ep
+                               line_cost = @lc, expected_profit = @ep, weight_kg = @w
                         WHERE id = @id
                         """,
                         ("@q", pieces), ("@c", unitCost), ("@m", modeText), ("@k", packSize),
                         ("@e", enteredCost), ("@s", price), ("@lc", lineCost), ("@ep", profit),
-                        ("@id", Convert.ToInt32(existing)));
+                        ("@w", weightValue), ("@id", Convert.ToInt32(existing)));
                 }
                 else
                 {
                     Exec(c, tx, """
                         INSERT INTO delivery_items
                             (delivery_id, product_id, qty, qty_remaining, cost_price, cost_mode,
-                             pack_size, entered_cost, selling_price, line_cost, expected_profit)
-                        VALUES (@b, @p, @q, 0, @c, @m, @k, @e, @s, @lc, @ep)
+                             pack_size, entered_cost, selling_price, line_cost, expected_profit, weight_kg)
+                        VALUES (@b, @p, @q, 0, @c, @m, @k, @e, @s, @lc, @ep, @w)
                         """,
                         ("@b", batchId), ("@p", productId), ("@q", pieces), ("@c", unitCost),
                         ("@m", modeText), ("@k", packSize), ("@e", enteredCost), ("@s", price),
-                        ("@lc", lineCost), ("@ep", profit));
+                        ("@lc", lineCost), ("@ep", profit), ("@w", weightValue));
                 }
 
                 RecalcTotals(c, tx, batchId);
@@ -1222,12 +1261,15 @@ public partial class AuthService
         }
 
         // an approved supplier price change is recorded in the audit trail
+        // (a by-weight line by its price per kilo, the others by the cost per piece / kg)
         if (approved && last != null)
         {
             AuditDelivery(userId, "PRICE_CHANGE",
                 "Supplier price changed from " + last.CompanyName + " for product id " + productId +
-                ": " + last.CostPrice.ToString("0.####") + " to " + unitCost.ToString("0.####") +
-                (kilo ? " per kg" : " per piece") + ", approved by " + approverName + " (batch " + batchNo + ", mobile app)");
+                ": " + PriceLockRules.ComparedValue(last.CostMode, last.CostPrice, last.EnteredCost).ToString("0.####") +
+                " to " + nowValue.ToString("0.####") +
+                (byKilo ? " per kg (bought by weight)" : kilo ? " per kg" : " per piece") +
+                ", approved by " + approverName + " (batch " + batchNo + ", mobile app)");
         }
 
         return BatchResult.Ok;
@@ -1375,6 +1417,9 @@ public partial class AuthService
 
                     lines++;
                     if (Units.IsKilo(it.Unit)) kilos += it.Qty; else pieces += it.Qty;
+                    // the stored line cost is kept as it is: for a by-weight line it is already the whole weight
+                    // (kilos x price per kilo), never pieces x price per kilo. Lines saved here have no over /
+                    // damaged / wrong counts to take off, so nothing is re-costed.
                     totalCost += it.LineCost;
                     totalProfit += it.Profit;
                 }

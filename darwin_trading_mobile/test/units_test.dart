@@ -65,4 +65,57 @@ void main() {
     expect(parseQty(''), isNull);
     expect(parseQty('abc'), isNull);
   });
+
+  // The same numbers as BoxAndWeightRulesTests on the server and the desktop.
+  group('bought by weight', () {
+    test('the tubular example', () {
+      expect(weightLineCost(72, 60), 4320);
+      expect(weightUnitCost(10, 72, 60), 432);
+      expect(weightUnitCost(3, 10, 33.33), 111.1);
+      expect(weightUnitCost(7, 1, 10), 1.4286);
+    });
+
+    test('rounds half away from zero, like the server', () {
+      // 0.125 kg × 0.25 = 0.03125 -> 0.03
+      expect(weightLineCost(0.125, 0.25), 0.03);
+      // 0.5 kg × 0.25 = 0.125 -> 0.13
+      expect(weightLineCost(0.5, 0.25), 0.13);
+      // 72.125 kg × 60.99 = 4,398.90375 -> 4,398.90
+      expect(weightLineCost(72.125, 60.99), 4398.9);
+      // 1 kg × 0.01 over 8 pieces = 0.00125 -> 0.0013
+      expect(weightUnitCost(8, 1, 0.01), 0.0013);
+    });
+
+    test('no pieces costs nothing', () {
+      expect(weightUnitCost(0, 72, 60), 0);
+    });
+
+    test('problems', () {
+      expect(weightProblem(2.5, 72, 60), 'Type the number of pieces received as a whole number.');
+      expect(weightProblem(10, 0, 60), 'The weight must be more than 0 kg.');
+      expect(weightProblem(10, 72.1234, 60), 'Weigh to the gram at most: 3 decimals (0.125 kg).');
+      expect(weightProblem(10, 72, 0), 'Type the price per kilo above zero.');
+      expect(weightProblem(10, 72.125, 60), isNull);
+    });
+
+    test('the live text', () {
+      expect(weightCostText(60, 72, 4320, 432),
+          '₱60.00 per kg × 72 kg = ₱4,320.00 → ₱432.0000 per piece');
+      expect(weightCostText(33.33, 10.5, 349.97, 116.6567),
+          '₱33.33 per kg × 10.5 kg = ₱349.97 → ₱116.6567 per piece');
+    });
+  });
+
+  group('price lock compares like with like', () {
+    test('kind', () {
+      expect(priceLockKind('kilo'), 'kilo');
+      expect(priceLockKind('pack'), 'each');
+      expect(priceLockKind('piece'), 'each');
+      expect(priceLockKind(null), 'each');
+    });
+    test('value', () {
+      expect(priceLockValue('kilo', 432, 60), 60);
+      expect(priceLockValue('pack', 17, 850), 17);
+    });
+  });
 }
