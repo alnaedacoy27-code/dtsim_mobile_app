@@ -32,17 +32,17 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     final permissions = LocalStore.permissions;
     final tabs = <_Tab>[];
 
-    if (permissions['dashboard'] == true) {
-      tabs.add(const _Tab(
-        'dashboard',
-        DashboardScreen(),
-        NavigationDestination(
-          icon: Icon(Icons.dashboard_outlined),
-          selectedIcon: Icon(Icons.dashboard),
-          label: 'Home',
-        ),
-      ));
-    }
+    // Home is shown to every user, so nobody lands straight in a module. The screen itself
+    // only shows the sections the user's permissions allow (see HomeSections).
+    tabs.add(const _Tab(
+      'dashboard',
+      DashboardScreen(),
+      NavigationDestination(
+        icon: Icon(Icons.dashboard_outlined),
+        selectedIcon: Icon(Icons.dashboard),
+        label: 'Home',
+      ),
+    ));
 
     if (permissions['delivery'] == true) {
       tabs.add(const _Tab(
