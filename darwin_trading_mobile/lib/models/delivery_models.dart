@@ -108,11 +108,6 @@ class DeliveryItem {
     required this.lineCost,
     required this.expectedProfit,
     this.unit = unitPiece,
-    this.onOrder = false,
-    this.ordered = 0,
-    this.orderedCost = 0,
-    this.orderedEntered = 0,
-    this.owedBefore = 0,
     this.qtyOver = 0,
     this.qtyDamaged = 0,
     this.qtyWrong = 0,
@@ -121,12 +116,6 @@ class DeliveryItem {
   /// 'piece' or 'kilo'.
   final String unit;
 
-  // For a delivery from a purchase order (all in pieces / kilos):
-  final bool onOrder; // the line is on the order
-  final double ordered; // ordered quantity
-  final double orderedCost; // ordered cost per piece / kg
-  final double orderedEntered; // ordered cost per pack or piece, as ordered
-  final double owedBefore; // still owed on the order line (not counting this delivery)
   final double qtyOver;
   final double qtyDamaged;
   final double qtyWrong;
@@ -158,11 +147,6 @@ class DeliveryItem {
         sellingPrice: _d(j['sellingPrice']),
         lineCost: _d(j['lineCost']),
         expectedProfit: _d(j['expectedProfit']),
-        onOrder: j['onOrder'] == true,
-        ordered: _d(j['ordered']),
-        orderedCost: _d(j['orderedCost']),
-        orderedEntered: _d(j['orderedEntered']),
-        owedBefore: _d(j['owedBefore']),
         qtyOver: _d(j['qtyOver']),
         qtyDamaged: _d(j['qtyDamaged']),
         qtyWrong: _d(j['qtyWrong']),
@@ -276,25 +260,12 @@ class OrderToReceive {
       );
 }
 
-/// "6 pcs over, goes back, 3 pcs still owed": what is different from the order, like the desktop's CheckNote.
-String checkNote(DeliveryItem i, {double? arrived, double? over, double? damaged, double? wrong, double? unitCost}) {
-  final a = arrived ?? i.qty, o = over ?? i.qtyOver, d = damaged ?? i.qtyDamaged, w = wrong ?? i.qtyWrong;
+/// "2 pcs over, goes back, 1 pc damaged, goes back": what goes back to the supplier for one line ('' when none does).
+String checkNote(DeliveryItem i) {
   final parts = <String>[];
-  if (o > 0) parts.add('${formatQty(o, i.unit)} over, goes back');
-  if (d > 0) parts.add('${formatQty(d, i.unit)} damaged, goes back');
-  if (w > 0) parts.add('${formatQty(w, i.unit)} wrong item, goes back');
-  final good = a - o - d - w;
-  // damaged and wrong items are still owed: the supplier has to send good ones
-  if (i.onOrder && good < i.owedBefore - 1e-9) {
-    parts.add('${formatQty(i.owedBefore - good, i.unit)} still owed');
-  } else if (i.onOrder && good > i.owedBefore + 1e-9) {
-    parts.add('${formatQty(good - i.owedBefore, i.unit)} more than owed');
-  }
-  final cost = unitCost ?? i.costPrice;
-  if (i.onOrder && (cost - i.orderedCost).abs() >= 0.00005) {
-    parts.add('cost ${cost > i.orderedCost ? '+' : '-'}₱${(cost - i.orderedCost).abs().toStringAsFixed(2)} per ${perUnit(i.unit)}');
-  }
-  if (parts.isEmpty) return i.onOrder ? 'Matches the order' : 'Not on the order';
+  if (i.qtyOver > 0) parts.add('${formatQty(i.qtyOver, i.unit)} over, goes back');
+  if (i.qtyDamaged > 0) parts.add('${formatQty(i.qtyDamaged, i.unit)} damaged, goes back');
+  if (i.qtyWrong > 0) parts.add('${formatQty(i.qtyWrong, i.unit)} wrong item, goes back');
   return parts.join(', ');
 }
 

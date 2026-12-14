@@ -127,7 +127,9 @@ class _DeliveryDetailScreenState extends State<DeliveryDetailScreen> {
     if (already != null) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
           content: Text('This item is already in the batch. Update its line.')));
-      return _b!.isChecking ? _checkItem(already) : _editItem(already);
+      // a batch from before ordering was removed: its lines are not changed here
+      if (_b!.isChecking) return;
+      return _editItem(already);
     }
 
     final saved = await showModalBottomSheet<bool>(
@@ -169,27 +171,12 @@ class _DeliveryDetailScreenState extends State<DeliveryDetailScreen> {
     }
   }
 
-  /// A delivery from a purchase order: say what arrived (and what goes back) for one line.
-  Future<void> _checkItem(DeliveryItem item) async {
-    final saved = await showModalBottomSheet<bool>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (_) => _CheckSheet(batchId: widget.batchId, item: item),
-    );
-    if (saved == true) {
-      deliveriesChanged.value++;
-      _load(showSpinner: false);
-    }
-  }
-
   Future<void> _removeItem(DeliveryItem item) async {
     final checking = _b?.isChecking ?? false;
     if (!await _confirm(
         checking ? 'Nothing arrived?' : 'Remove item',
         checking
-            ? 'Nothing of ${item.title} arrived? The line is taken off this delivery'
-                '${item.onOrder ? ' and stays owed on the order.' : '.'}'
+            ? 'Nothing of ${item.title} arrived? The line is taken off this delivery.'
             : 'Remove ${item.title} from this batch?',
         'Remove')) {
       return;
@@ -413,17 +400,13 @@ class _DeliveryDetailScreenState extends State<DeliveryDetailScreen> {
         ? '₱${formatMoney(i.enteredCost)} per $packWord'
         : '₱${formatMoney(i.enteredCost)} per ${perUnit(i.unit)}';
 
-    // a delivery from an order shows how the line compares with it
-    final note = (b.isChecking || i.onOrder || i.qtyOver + i.qtyDamaged + i.qtyWrong > 0) ? checkNote(i) : null;
-    final arrivedText = b.isChecking || i.onOrder ? 'Arrived ${formatQty(i.qty, i.unit)}' : qtyText;
+    // what goes back to the supplier for this line
+    final note = i.qtyOver + i.qtyDamaged + i.qtyWrong > 0 ? checkNote(i) : null;
+    final arrivedText = b.isChecking ? 'Arrived ${formatQty(i.qty, i.unit)}' : qtyText;
 
     return Card(
       child: ListTile(
-        onTap: !b.isDraft
-            ? null
-            : b.isChecking
-                ? () => _checkItem(i)
-                : () => _editItem(i),
+        onTap: !b.isDraft || b.isChecking ? null : () => _editItem(i),
         contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
         title: Text(i.title, style: const TextStyle(fontWeight: FontWeight.w700)),
         subtitle: Text(
@@ -1137,266 +1120,3 @@ Future<({String username, String password})?> _askPriceApproval(BuildContext con
   );
 }
 
-// ---------------------------------------------------------------------------
-// Check sheet: one line of a delivery from a purchase order. What arrived, what
-// goes back (over / damaged / wrong item), the invoice cost (locked to the
-// order's price) and the selling price. Like the desktop's check-item prompt.
-// ---------------------------------------------------------------------------
-class _CheckSheet extends StatefulWidget {
-  final int batchId;
-  final DeliveryItem item;
-  const _CheckSheet({required this.batchId, required this.item});
-
-  @override
-  State<_CheckSheet> createState() => _CheckSheetState();
-}
-
-class _CheckSheetState extends State<_CheckSheet> {
-  final _arrived = TextEditingController();
-  final _over = TextEditingController();
-  final _damaged = TextEditingController();
-  final _wrong = TextEditingController();
-  final _cost = TextEditingController();
-  final _price = TextEditingController();
-  bool _unlocked = false;
-  bool _saving = false;
-
-  DeliveryItem get _i => widget.item;
-  bool get _kilo => isKiloUnit(_i.unit);
-  String get _per => perUnit(_i.unit);
-  String get _packWord => _kilo ? 'sack' : 'pack';
-
-  /// The cost to keep: the order's price, or (an item not on the order) what it has now.
-  double get _refEntered => _i.onOrder ? _i.orderedEntered : _i.enteredCost;
-
-  /// The line already has a cost different from the order, approved before.
-  bool get _keptDifferent => _i.onOrder && (_i.costPrice - _i.orderedCost).abs() >= 0.00005;
-  bool get _locked => !_unlocked;
-
-  static String _n(double v) =>
-      v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toString();
-
-  @override
-  void initState() {
-    super.initState();
-    _arrived.text = _n(_i.qty);
-    if (_i.qtyOver > 0) _over.text = _n(_i.qtyOver);
-    if (_i.qtyDamaged > 0) _damaged.text = _n(_i.qtyDamaged);
-    if (_i.qtyWrong > 0) _wrong.text = _n(_i.qtyWrong);
-    _cost.text = _n(_i.enteredCost);
-    _price.text = _n(_i.sellingPrice);
-  }
-
-  @override
-  void dispose() {
-    for (final c in [_arrived, _over, _damaged, _wrong, _cost, _price]) {
-      c.dispose();
-    }
-    super.dispose();
-  }
-
-  double _q(TextEditingController c) => parseQty(c.text) ?? 0;
-  double get _c => double.tryParse(_cost.text) ?? 0;
-  double get _p => double.tryParse(_price.text) ?? 0;
-  double get _unitCost => _i.byPack && _i.packSize > 0
-      ? (_c / _i.packSize * 10000).roundToDouble() / 10000
-      : _c;
-
-  String? _validate() {
-    final a = _q(_arrived), o = _q(_over), d = _q(_damaged), w = _q(_wrong);
-    for (final v in [a, o, d, w]) {
-      if (v < 0) return 'Quantities cannot be below zero.';
-      if (v > 0) {
-        final p = qtyProblem(v, _i.unit);
-        if (p != null) return p;
-      }
-    }
-    if (a <= 0) return 'Enter what arrived. If nothing arrived, use “Nothing arrived” on the line.';
-    if (o + d + w > a + 1e-9) return 'Over, damaged and wrong items cannot be more than what arrived.';
-    if (_c <= 0) return _i.byPack ? 'Enter the cost of one $_packWord.' : 'Enter the cost of one $_per.';
-    if (_p <= 0) return 'Enter the selling price per $_per.';
-    if (_c > 9999999.99 || _p > 9999999.99) return 'Prices can be at most ₱9,999,999.99.';
-    if (_unitCost < 0.0001) return 'The cost per $_per is too small. Check the cost.';
-    return null;
-  }
-
-  Future<void> _unlock() async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Invoice cost is different?'),
-        content: const Text(
-            'Only change the cost if the supplier really charged a different price on the invoice. '
-            'An Admin or the Superadmin must approve it, and it is recorded in the audit trail.'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Unlock cost')),
-        ],
-      ),
-    );
-    if (ok == true && mounted) setState(() => _unlocked = true);
-  }
-
-  Future<void> _save({bool confirmed = false, ({String username, String password})? approval}) async {
-    final problem = _validate();
-    if (problem != null) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(problem)));
-      return;
-    }
-    setState(() => _saving = true);
-    try {
-      await ApiService.putJson('/api/Deliveries/${widget.batchId}/items/${_i.id}/check', {
-        'arrived': _q(_arrived),
-        'over': _q(_over),
-        'damaged': _q(_damaged),
-        'wrong': _q(_wrong),
-        'enteredCost': _c,
-        'price': _p,
-        'costChangeConfirmed': confirmed || _unlocked,
-        if (approval != null) 'approverUsername': approval.username,
-        if (approval != null) 'approverPassword': approval.password,
-      });
-      if (mounted) Navigator.pop(context, true);
-    } on SessionExpiredException {
-      if (mounted) {
-        Navigator.pop(context);
-        handleSessionExpired(context);
-      }
-    } on ApiException catch (e) {
-      if (!mounted) return;
-      setState(() => _saving = false);
-      if (e.code == 'PRICE_LOCKED') {
-        final ok = await showDialog<bool>(
-          context: context,
-          builder: (ctx) => AlertDialog(
-            title: const Text('Cost is different'),
-            content: const Text('The cost you entered is different from the order. Use the new cost?'),
-            actions: [
-              TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-              FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Use new cost')),
-            ],
-          ),
-        );
-        if (ok == true && mounted) _save(confirmed: true);
-        return;
-      }
-      if (e.code == 'APPROVAL_NEEDED' || e.code == 'APPROVAL_FAILED') {
-        final login = await _askPriceApproval(context, e.code == 'APPROVAL_FAILED' ? e.message : null);
-        if (login != null && mounted) _save(confirmed: true, approval: login);
-        return;
-      }
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
-    } catch (_) {
-      if (!mounted) return;
-      setState(() => _saving = false);
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('Something went wrong. Please try again.')));
-    }
-  }
-
-  Widget _qtyField(TextEditingController c, String label) => TextField(
-        controller: c,
-        keyboardType: TextInputType.numberWithOptions(decimal: _kilo),
-        inputFormatters: [
-          _kilo
-              ? FilteringTextInputFormatter.allow(RegExp(r'^\d{0,6}(\.\d{0,3})?'))
-              : FilteringTextInputFormatter.digitsOnly,
-          LengthLimitingTextInputFormatter(10),
-        ],
-        onChanged: (_) => setState(() {}),
-        decoration: InputDecoration(labelText: '$label (${_kilo ? 'kg' : 'pieces'})'),
-      );
-
-  @override
-  Widget build(BuildContext context) {
-    final money = [FilteringTextInputFormatter.allow(RegExp(r'^\d{0,7}(\.\d{0,2})?'))];
-    final costLabel = _i.byPack
-        ? 'Cost per $_packWord of ${formatQty(_i.packSize, _i.unit)} (₱)'
-        : 'Cost per $_per (₱)';
-    final String lockText;
-    if (!_i.onOrder) {
-      lockText = 'This item is not on the order.';
-    } else if (_locked && _keptDifferent) {
-      lockText = 'Cost is locked at the price already approved. The order said ₱${formatMoney(_refEntered)}.';
-    } else if (_locked) {
-      lockText = 'Cost is locked at the order price: ₱${formatMoney(_refEntered)}.';
-    } else {
-      lockText = 'Cost unlocked. The order said ₱${formatMoney(_refEntered)}. '
-          'An Admin must approve the change; it is recorded in the audit trail.';
-    }
-    final note = checkNote(_i,
-        arrived: _q(_arrived), over: _q(_over), damaged: _q(_damaged), wrong: _q(_wrong), unitCost: _unitCost);
-
-    return SingleChildScrollView(
-      padding: EdgeInsets.fromLTRB(20, 4, 20, 20 + MediaQuery.of(context).viewInsets.bottom),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(_i.title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: _ink)),
-          if (_i.onOrder) ...[
-            const SizedBox(height: 4),
-            Text(
-              'Ordered ${formatQty(_i.ordered, _i.unit)}  ·  still owed ${formatQty(_i.owedBefore, _i.unit)}',
-              style: const TextStyle(color: Color(0xFF69788A), fontSize: 13),
-            ),
-          ],
-          const SizedBox(height: 14),
-          _qtyField(_arrived, 'Arrived'),
-          const SizedBox(height: 10),
-          Row(children: [
-            Expanded(child: _qtyField(_over, 'Over')),
-            const SizedBox(width: 8),
-            Expanded(child: _qtyField(_damaged, 'Damaged')),
-            const SizedBox(width: 8),
-            Expanded(child: _qtyField(_wrong, 'Wrong')),
-          ]),
-          const SizedBox(height: 4),
-          const Text('Over, damaged and wrong items are counted in “Arrived” and go to Supplier Returns.',
-              style: TextStyle(color: Color(0xFF69788A), fontSize: 12)),
-          const SizedBox(height: 14),
-          Container(
-            padding: const EdgeInsets.fromLTRB(12, 10, 6, 10),
-            decoration: BoxDecoration(
-              color: _locked ? const Color(0xFFFFF6E5) : const Color(0xFFF2F5F8),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Row(children: [
-              Icon(_locked ? Icons.lock_outline : Icons.lock_open,
-                  size: 18, color: _locked ? const Color(0xFFB7791F) : const Color(0xFF718096)),
-              const SizedBox(width: 8),
-              Expanded(child: Text(lockText, style: const TextStyle(fontSize: 12, color: Color(0xFF4A5568)))),
-              if (_locked) TextButton(onPressed: _unlock, child: const Text('Different?')),
-            ]),
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _cost,
-            enabled: !_locked,
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            inputFormatters: money,
-            onChanged: (_) => setState(() {}),
-            decoration: InputDecoration(labelText: costLabel),
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _price,
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            inputFormatters: money,
-            onChanged: (_) => setState(() {}),
-            decoration: InputDecoration(labelText: 'Selling price per $_per (₱)'),
-          ),
-          const SizedBox(height: 12),
-          Text(note, style: const TextStyle(color: Color(0xFF2B6CB0), fontWeight: FontWeight.w600)),
-          const SizedBox(height: 16),
-          FilledButton(
-            onPressed: _saving ? null : () => _save(),
-            child: _saving
-                ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
-                : const Text('Save check'),
-          ),
-        ],
-      ),
-    );
-  }
-}
