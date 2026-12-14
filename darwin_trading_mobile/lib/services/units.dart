@@ -90,6 +90,9 @@ String? weightProblem(double pieces, double weightKg, double pricePerKg) {
     return 'Weigh to the gram at most: 3 decimals (0.125 kg).';
   }
   if (pricePerKg <= 0) return 'Type the price per kilo above zero.';
+  if (((pricePerKg * 100).round() - pricePerKg * 100).abs() > 1e-6) {
+    return 'Use at most 2 decimals (centavos) for the price per kilo.';
+  }
   return null;
 }
 
@@ -101,6 +104,12 @@ String priceLockKind(String? costMode) =>
 /// otherwise the cost per piece (PriceLockRules.ComparedValue).
 double priceLockValue(String? costMode, double unitCost, double enteredCost) =>
     priceLockKind(costMode) == 'kilo' ? enteredCost : unitCost;
+
+/// How a new delivery line starts (PriceLockRules.StartKind on the desktop): "kilo" (by weight, locked
+/// to the last price per kilo) when by weight can be chosen and this supplier only ever sent the item
+/// by weight; otherwise "each" (per piece).
+String startLockKind(bool weightOffered, bool hasEachPrice, bool hasKiloPrice) =>
+    weightOffered && !hasEachPrice && hasKiloPrice ? 'kilo' : 'each';
 
 String _peso(double v, int decimals) {
   final parts = v.toStringAsFixed(decimals).split('.');

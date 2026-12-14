@@ -829,6 +829,12 @@ class _ItemSheetState extends State<_ItemSheet> {
     setState(() {
       _lastEach = each;
       _lastKilo = kilo;
+      // a new line starts "By weight" when this supplier only ever sent the item by weight (tubular, for example)
+      if (widget.existing == null &&
+          _mode == 'piece' &&
+          startLockKind(_weightOffered, each != null, kilo != null) == 'kilo') {
+        _mode = 'kilo';
+      }
       final last = _last;
       if (widget.existing == null && last != null) {
         // Start from what this supplier charged last time.

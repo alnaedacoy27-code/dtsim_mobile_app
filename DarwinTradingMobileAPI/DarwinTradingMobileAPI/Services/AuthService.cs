@@ -1340,10 +1340,10 @@ public partial class AuthService
                 }
 
                 var items = new List<(int Id, int ProductId, decimal Qty, decimal Cost, decimal Price, decimal LineCost, decimal Profit, string Unit,
-                                      decimal Over, decimal Damaged, decimal Wrong)>();
+                                      decimal Over, decimal Damaged, decimal Wrong, bool NoWeight)>();
                 using (var cmd = MakeCmd(c, tx,
                     "SELECT i.id, i.product_id, i.qty, i.cost_price, i.selling_price, i.line_cost, i.expected_profit, p.unit, " +
-                    "i.qty_over, i.qty_damaged, i.qty_wrong " +
+                    "i.qty_over, i.qty_damaged, i.qty_wrong, i.cost_mode, i.weight_kg " +
                     "FROM delivery_items i INNER JOIN products p ON p.id = i.product_id WHERE i.delivery_id = @b ORDER BY i.id",
                     new (string, object?)[] { ("@b", batchId) }))
                 using (var r = cmd.ExecuteReader())
@@ -1361,7 +1361,9 @@ public partial class AuthService
                             Units.Normalize(r["unit"]),
                             Convert.ToDecimal(r["qty_over"]),
                             Convert.ToDecimal(r["qty_damaged"]),
-                            Convert.ToDecimal(r["qty_wrong"])));
+                            Convert.ToDecimal(r["qty_wrong"]),
+                            // a line bought by weight with no weight: its cost cannot be worked out
+                            r["cost_mode"]?.ToString() == "kilo" && (r["weight_kg"] is DBNull || Convert.ToDecimal(r["weight_kg"]) <= 0m)));
                     }
                 }
 
@@ -1377,7 +1379,7 @@ public partial class AuthService
                         tx.Rollback();
                         return BatchResult.NoPrice;
                     }
-                    if (it.Over + it.Damaged + it.Wrong > it.Qty)
+                    if (it.Over + it.Damaged + it.Wrong > it.Qty || it.NoWeight)
                     {
                         tx.Rollback();
                         return BatchResult.Invalid;

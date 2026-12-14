@@ -26,6 +26,7 @@ public static class WeightCost
         if (weightKg <= 0m) return "The weight must be more than 0 kg.";
         if (weightKg != Math.Round(weightKg, 3)) return "Weigh to the gram at most: 3 decimals (0.125 kg).";
         if (pricePerKg <= 0m) return "Type the price per kilo above zero.";
+        if (pricePerKg != Math.Round(pricePerKg, 2)) return "Use at most 2 decimals (centavos) for the price per kilo.";
         return "";
     }
 }

@@ -98,6 +98,12 @@ void main() {
       expect(weightProblem(10, 72.125, 60), isNull);
     });
 
+    test('price per kilo has at most 2 decimals (the server and PC say the same)', () {
+      expect(weightProblem(10, 72, 60.005), 'Use at most 2 decimals (centavos) for the price per kilo.');
+      expect(weightProblem(10, 72, 60.99), isNull);
+      expect(weightProblem(10, 72, 33.33), isNull);
+    });
+
     test('the live text', () {
       expect(weightCostText(60, 72, 4320, 432),
           '₱60.00 per kg × 72 kg = ₱4,320.00 → ₱432.0000 per piece');
@@ -116,6 +122,12 @@ void main() {
     test('value', () {
       expect(priceLockValue('kilo', 432, 60), 60);
       expect(priceLockValue('pack', 17, 850), 17);
+    });
+    test('a new line starts by weight only when always bought by weight', () {
+      expect(startLockKind(true, false, true), 'kilo');
+      expect(startLockKind(true, true, true), 'each');
+      expect(startLockKind(true, false, false), 'each');
+      expect(startLockKind(false, false, true), 'each');
     });
   });
 }

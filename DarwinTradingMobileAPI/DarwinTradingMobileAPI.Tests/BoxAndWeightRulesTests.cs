@@ -36,6 +36,15 @@ public class BoxAndWeightRulesTests
     }
 
     [Fact]
+    public void WeightCost_PricePerKiloHasAtMost2Decimals()
+    {
+        // the same message as the desktop's WeightCost.Problem
+        Assert.Equal("Use at most 2 decimals (centavos) for the price per kilo.", WeightCost.Problem(10m, 72m, 60.005m));
+        Assert.Equal("", WeightCost.Problem(10m, 72m, 60.99m));
+        Assert.Equal("", WeightCost.Problem(10m, 72m, 60.5m));
+    }
+
+    [Fact]
     public void PriceLock_ComparesLikeWithLike()
     {
         Assert.Equal("kilo", PriceLockRules.Kind("kilo"));
