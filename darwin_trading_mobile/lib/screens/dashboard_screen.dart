@@ -39,12 +39,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
   void _refreshQuietly() => _load();
 
   Future<void> _load() async {
-    // Without the "dashboard" permission the server refuses the figures, so do not ask for them.
-    if (!HomeSections.from(LocalStore.permissions).overview) {
-      if (mounted) setState(() => _loading = false);
-      return;
-    }
-
     setState(() {
       _loading = true;
       _error = null;
@@ -64,7 +58,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
       if (!mounted) return;
       setState(() {
         _loading = false;
-        _error = e.message;
+        if (e.status == 403) {
+          // The server does not give this user the figures (no Dashboard permission): show the
+          // rest of the Home screen without them, not an error.
+          _data = null;
+          _error = null;
+        } else {
+          _error = e.message;
+        }
       });
     } catch (_) {
       if (!mounted) return;
@@ -92,8 +93,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final failed = _error != null;
     final statusText = failed
         ? _error!
-        : (_loading && _data == null)
-            ? 'Connecting to the system…'
+        : _data == null
+            ? (_loading ? 'Connecting to the system…' : 'Figures are not shown for your account')
             : 'Live from the system · updated ${_updated == null ? '' : _time(_updated!)}';
     final role = Brand.roleText(LocalStore.role);
     final low = _n('lowStock');
@@ -136,7 +137,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       const SizedBox(height: 6),
                       Text(role.isEmpty ? Brand.longDate(now) : '$role  |  ${Brand.longDate(now)}',
                           style: const TextStyle(color: Brand.onMaroonSoft, fontSize: 13)),
-                      if (sections.overview) ...[
                       const SizedBox(height: 18),
                       Container(
                         padding: const EdgeInsets.fromLTRB(10, 8, 8, 8),
@@ -156,20 +156,20 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                 Container(width: 6, height: 6, decoration: const BoxDecoration(color: Brand.green, shape: BoxShape.circle)),
                                 const SizedBox(width: 5),
                               ],
-                              Text(failed ? 'OFFLINE' : 'LIVE',
+                              Text(failed ? 'OFFLINE' : (_data == null ? 'NO FIGURES' : 'LIVE'),
                                   style: TextStyle(
                                       color: failed ? Colors.white : Brand.maroon, fontSize: 10, fontWeight: FontWeight.w800)),
                             ]),
                           ),
                         ]),
                       ),
-                      ],
                     ]),
                   ),
                 ]),
               ),
             ),
-            if (sections.overview) ...[
+            // The server answers with all four figures together, so either they all show or none do.
+            if (_data != null) ...[
               const SizedBox(height: 22),
               const _SectionTitle('Overview'),
               const SizedBox(height: 10),
@@ -195,22 +195,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 ],
               ),
             ],
-            if (sections.hasQuickActions) ...[
+            if (sections.createDelivery) ...[
               const SizedBox(height: 22),
               const _SectionTitle('Quick actions'),
               const SizedBox(height: 10),
-              if (sections.createDelivery) ...[
-                _ActionTile(icon: Icons.add_box_outlined, title: 'Create delivery draft', subtitle: 'Record the items a supplier brought',
-                    onTap: () => createDeliveryDraft(context)),
-                const SizedBox(height: 10),
-              ],
-              if (sections.scanBarcode)
-                const _ActionTile(icon: Icons.qr_code_scanner, title: 'Scan a barcode', subtitle: 'Use the scan button on the Products tab', onTap: null),
-            ],
-            if (sections.overview) ...[
-              const SizedBox(height: 10),
-              _ActionTile(icon: Icons.sync_rounded, title: 'Sync status',
-                  subtitle: failed ? 'Last attempt failed. Tap to retry' : 'Tap to refresh now', onTap: _load),
+              _ActionTile(icon: Icons.add_box_outlined, title: 'Create delivery draft', subtitle: 'Record the items a supplier brought',
+                  onTap: () => createDeliveryDraft(context)),
             ],
           ],
         ),
