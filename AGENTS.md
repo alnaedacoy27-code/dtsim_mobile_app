@@ -29,7 +29,7 @@ Rules that are not obvious from the code. Keep this file short; update it when a
 | Wait after wrong passwords (1, 5, 10, 30 min, then 1 h) in `AuthService.Login`, `UnlockRules.WaitSecondsAfter` | `AuthService.RecordWrongPassword`, `UnlockRules.WaitSecondsAfter` |
 | `Services/UnlockRules.cs`, `Services/UnlockService.cs` (unlock code by text or email; tables `unlock_codes`, `users.email`, settings `smtp_*`) | `Modules/UnlockRules.vb`, `Modules/UnlockService.vb`, `Modules/EmailService.vb` |
 | Supplier price change needs an Admin's approval: `Services/PriceApproval.cs`, `AuthService.VerifySupervisor` | `PriceChangeApproval` in `Forms/Process/PosDialogs.vb`, `SupervisorAuth` in `Modules/PosData.vb` |
-| Box size and box price (`BoxRules` in `Services/BoxAndWeightRules.cs`, `lib/services/box_rules.dart`; `ProductService.UpdateProduct` / `ChangeBoxPrice`, Admin approval via `AppControllerBase.Approve`) | `BoxRules` in `Modules/BoxAndWeightRules.vb`, `ProductRepository.UpdateProduct` / `ChangeBoxPrice`, `BoxPriceDialog` |
+| Box size and box price, and cost by weight (`WeightCost`, `PriceLockRules`, `BoxRules` in `Services/BoxAndWeightRules.cs`; `lib/services/box_rules.dart`, weight cost in `lib/services/units.dart`; `ProductService.UpdateProduct` / `ChangeBoxPrice`, Admin approval via `AppControllerBase.Approve`) | `WeightCost`, `PriceLockRules`, `BoxRules` in `Modules/BoxAndWeightRules.vb`, `ProductData.ChangeBoxPrice`, `ProductRepository.UpdateProduct` / `ChangeBoxPrice`, `BoxPriceDialog` |
 
 ## Server rules
 
