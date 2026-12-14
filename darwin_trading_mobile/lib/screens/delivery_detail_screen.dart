@@ -352,7 +352,6 @@ class _DeliveryDetailScreenState extends State<DeliveryDetailScreen> {
                         style: const TextStyle(color: Color(0xFF69788A))),
                   ],
                   const Divider(height: 26),
-                  if (b.poNo.isNotEmpty) _row('Purchase order', b.poNo),
                   _row('Delivery date', fmtDate(b.deliveryDate)),
                   _row('Contact', b.contact),
                   if (b.createdBy != null) _row('Created by', b.createdBy!),

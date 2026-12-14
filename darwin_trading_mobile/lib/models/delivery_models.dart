@@ -33,7 +33,7 @@ class Supplier {
 class DeliveryBatch {
   final int id;
   final String batchNo;
-  final String status; // draft | checking (from a purchase order, not sent yet) | sent
+  final String status; // draft | checking (older batches only) | sent
   final DateTime deliveryDate;
   final double totalCost;
   final double expectedProfit;
@@ -41,7 +41,6 @@ class DeliveryBatch {
   final String companyAddress;
   final String contact;
   final int itemCount;
-  final String poNo; // '' when not made from a purchase order
 
   const DeliveryBatch({
     required this.id,
@@ -54,7 +53,6 @@ class DeliveryBatch {
     required this.companyAddress,
     required this.contact,
     required this.itemCount,
-    this.poNo = '',
   });
 
   /// Not sent to inventory yet (a draft, or a delivery from an order being checked).
@@ -72,7 +70,6 @@ class DeliveryBatch {
         companyAddress: _s(j['companyAddress']),
         contact: _s(j['contact']),
         itemCount: _i(j['itemCount']),
-        poNo: _s(j['poNo']),
       );
 }
 
@@ -195,12 +192,8 @@ class BatchDetail {
     required this.createdBy,
     required this.sentBy,
     required this.items,
-    this.purchaseOrderId = 0,
-    this.poNo = '',
   });
 
-  final int purchaseOrderId; // 0 when not made from a purchase order
-  final String poNo;
 
   /// Not sent to inventory yet (a draft, or a delivery from an order being checked).
   bool get isDraft => status == 'draft' || status == 'checking';
@@ -223,51 +216,6 @@ class BatchDetail {
         items: ((j['items'] as List?) ?? [])
             .map((e) => DeliveryItem.fromJson((e as Map).cast<String, dynamic>()))
             .toList(),
-        purchaseOrderId: _i(j['purchaseOrderId']),
-        poNo: _s(j['poNo']),
-      );
-}
-
-/// A purchase order sent to its supplier (on the desktop) that still has items to come.
-class OrderToReceive {
-  final int id;
-  final String poNo;
-  final DateTime orderDate;
-  final DateTime? expectedDate;
-  final double totalCost;
-  final String companyName;
-  final String companyAddress;
-  final int itemCount;
-  final int owedCount; // lines still owed
-  final bool gotAny; // something already arrived (partly received)
-  final String? checkingBatch; // a delivery from it already being checked
-
-  const OrderToReceive({
-    required this.id,
-    required this.poNo,
-    required this.orderDate,
-    required this.expectedDate,
-    required this.totalCost,
-    required this.companyName,
-    required this.companyAddress,
-    required this.itemCount,
-    required this.owedCount,
-    required this.gotAny,
-    required this.checkingBatch,
-  });
-
-  factory OrderToReceive.fromJson(Map<String, dynamic> j) => OrderToReceive(
-        id: _i(j['id']),
-        poNo: _s(j['poNo']),
-        orderDate: _dt(j['orderDate']),
-        expectedDate: j['expectedDate'] == null ? null : _dt(j['expectedDate']),
-        totalCost: _d(j['totalCost']),
-        companyName: _s(j['companyName']),
-        companyAddress: _s(j['companyAddress']),
-        itemCount: _i(j['itemCount']),
-        owedCount: _i(j['owedCount']),
-        gotAny: j['gotAny'] == true,
-        checkingBatch: j['checkingBatch'] as String?,
       );
 }
 
