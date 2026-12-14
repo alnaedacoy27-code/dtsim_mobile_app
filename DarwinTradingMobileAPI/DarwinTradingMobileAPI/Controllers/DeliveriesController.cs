@@ -189,8 +189,6 @@ public class DeliveriesController : AppControllerBase
             BatchResult.Invalid => BadRequest(new { message = "Check the quantity, cost and selling price." }),
             BatchResult.PriceLocked => Conflict(new { code = "PRICE_LOCKED", message = "The supplier's cost price for this item is locked." }),
             BatchResult.ApprovalNeeded => StatusCode(StatusCodes.Status403Forbidden, new { code = "APPROVAL_NEEDED", message = "An Admin or the Superadmin must approve this price change." }),
-            BatchResult.OnOrder => Conflict(new { code = "ON_ORDER", message = "This item is on the order: check its line instead of adding it again." }),
-            BatchResult.OrderClosed => Conflict(new { message = "The purchase order was closed or cancelled on the desktop." }),
             BatchResult.NoPrice => BadRequest(new { message = "An item has no selling price yet. Check it and type its selling price." }),
             _ => StatusCode(500, new { message = "Something went wrong. Check the API logs." })
         };

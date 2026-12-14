@@ -21,14 +21,8 @@ public enum BatchResult
     PriceLocked,
     /// <summary>A supplier price change needs an Admin's or the Superadmin's approval.</summary>
     ApprovalNeeded,
-    /// <summary>The line came from the purchase order: check it instead of adding it again.</summary>
-    OnOrder,
-    /// <summary>The purchase order was closed or cancelled, or is not sent yet.</summary>
-    OrderClosed,
     /// <summary>A line has no selling price yet.</summary>
-    NoPrice,
-    /// <summary>A delivery from this order is already being checked.</summary>
-    AlreadyChecking
+    NoPrice
 }
 
 public partial class AuthService
@@ -717,29 +711,25 @@ public partial class AuthService
     // ===============================================================
     public record SupplierDto(int Id, string CompanyName, string CompanyAddress, string Name);
 
-    // Status: 'draft', 'checking' (made from a purchase order, not sent yet) or 'sent'. PoNo is "" without an order.
+    // Status: 'draft' (being typed) or 'sent' (in inventory). Older 'checking' batches from before ordering was removed can still exist.
     public record BatchDto(
         int Id, string BatchNo, string Status, DateTime DeliveryDate,
         decimal TotalCost, decimal ExpectedProfit,
-        string CompanyName, string CompanyAddress, string Contact, int ItemCount, string PoNo = "");
+        string CompanyName, string CompanyAddress, string Contact, int ItemCount);
 
-    // For a batch made from a purchase order also: OnOrder (the line is on the order), Ordered (qty),
-    // OrderedCost (per piece / kilo), OrderedEntered (per pack or piece, as ordered), OwedBefore (still owed on
-    // the order line from the other deliveries) and what was found over, damaged or wrong.
+    // What was found over, damaged or wrong is kept on each line of every delivery.
     public record DeliveryItemDto(
         int Id, int ProductId, string Name, string Measurement, string Barcode,
         string Category, decimal Qty, decimal QtyRemaining, decimal CostPrice,
         string CostMode, decimal PackSize, decimal EnteredCost, decimal SellingPrice,
         decimal LineCost, decimal ExpectedProfit, string Unit,
-        bool OnOrder = false, decimal Ordered = 0m, decimal OrderedCost = 0m, decimal OrderedEntered = 0m,
-        decimal OwedBefore = 0m, decimal QtyOver = 0m, decimal QtyDamaged = 0m, decimal QtyWrong = 0m);
+        decimal QtyOver = 0m, decimal QtyDamaged = 0m, decimal QtyWrong = 0m);
 
     public record BatchDetailDto(
         int Id, string BatchNo, string Status, DateTime DeliveryDate, int SupplierId,
         decimal TotalCost, decimal ExpectedProfit, DateTime? SentAt,
         string CompanyName, string CompanyAddress, string Contact,
-        string? CreatedBy, string? SentBy, List<DeliveryItemDto> Items,
-        int PurchaseOrderId = 0, string PoNo = "");
+        string? CreatedBy, string? SentBy, List<DeliveryItemDto> Items);
 
     public record LastPriceDto(
         decimal CostPrice, string CostMode, decimal PackSize, decimal EnteredCost,
@@ -798,11 +788,11 @@ public partial class AuthService
             """, ("@b", batchId));
     }
 
-    // A batch can still be changed while it is a 'draft', or 'checking' (made from a purchase order, not sent yet).
+    // A batch can still be changed only while it is a 'draft' (not yet sent to inventory).
     private static bool IsDraft(MySqlConnection c, MySqlTransaction tx, int batchId)
     {
         var o = Scal(c, tx, "SELECT status FROM deliveries WHERE id = @b FOR UPDATE", ("@b", batchId));
-        return OrderMath.IsOpenStatus(o?.ToString());
+        return o?.ToString() == "draft";
     }
 
     private bool BatchExists(MySqlConnection c, int batchId) =>
@@ -859,13 +849,12 @@ public partial class AuthService
     {
         var sql = """
             SELECT d.id, d.batch_no, d.status, d.delivery_date, d.total_cost, d.expected_profit,
-                   s.company_name, s.company_address, s.name AS contact, COALESCE(po.po_no, '') AS po_no,
+                   s.company_name, s.company_address, s.name AS contact,
                    (SELECT COUNT(*) FROM delivery_items i WHERE i.delivery_id = d.id) AS item_count
             FROM deliveries d
             INNER JOIN suppliers s ON s.id = d.supplier_id
-            LEFT JOIN purchase_orders po ON po.id = d.purchase_order_id
             WHERE 1 = 1
-            """;  // 'checking' = a delivery from a purchase order, not sent yet (the same list as the desktop)
+            """;
         if (filter == "draft") sql += "\nAND d.status IN ('draft', 'checking')";
         if (filter == "sent") sql += "\nAND d.status = 'sent'";
         sql += "\nORDER BY (d.status <> 'sent') DESC, d.id DESC LIMIT 300";
@@ -887,8 +876,7 @@ public partial class AuthService
                 r["company_name"].ToString()!,
                 r["company_address"].ToString()!,
                 r["contact"].ToString()!,
-                Convert.ToInt32(r["item_count"]),
-                r["po_no"].ToString()!));
+                Convert.ToInt32(r["item_count"])));
         }
         return list;
     }
@@ -903,15 +891,11 @@ public partial class AuthService
         DateTime? sentAt;
         decimal totalCost, expectedProfit;
         string? createdBy, sentBy;
-        int poId;
-        string poNo;
 
         using (var cmd = new MySqlCommand("""
             SELECT d.id, d.batch_no, d.status, d.delivery_date, d.supplier_id,
                    d.total_cost, d.expected_profit, d.sent_at,
                    s.company_name, s.company_address, s.name AS contact,
-                   COALESCE(d.purchase_order_id, 0) AS po_id,
-                   COALESCE((SELECT po.po_no FROM purchase_orders po WHERE po.id = d.purchase_order_id), '') AS po_no,
                    (SELECT u.full_name FROM users u WHERE u.id = d.created_by) AS created_by_name,
                    (SELECT u.full_name FROM users u WHERE u.id = d.sent_by) AS sent_by_name
             FROM deliveries d
@@ -936,24 +920,18 @@ public partial class AuthService
             contact = r["contact"].ToString()!;
             createdBy = Str(r, "created_by_name");
             sentBy = Str(r, "sent_by_name");
-            poId = Convert.ToInt32(r["po_id"]);
-            poNo = r["po_no"].ToString()!;
         }
 
-        // the same columns as the desktop's DeliveryRepository.GetItems (owed_raw: still owed on the order line)
+        // the same columns as the desktop's DeliveryRepository.GetItems
         var items = new List<DeliveryItemDto>();
-        using (var cmd = new MySqlCommand($"""
+        using (var cmd = new MySqlCommand("""
             SELECT di.id, di.product_id, p.name, p.measurement, p.barcode, p.unit, c.name AS category,
                    di.qty, di.qty_remaining, di.cost_price, di.cost_mode, di.pack_size,
                    di.entered_cost, di.selling_price, di.line_cost, di.expected_profit,
-                   di.qty_over, di.qty_damaged, di.qty_wrong, (di.po_item_id IS NOT NULL) AS on_order,
-                   COALESCE(i.qty, 0) AS ordered, COALESCE(i.cost_price, 0) AS ordered_cost,
-                   COALESCE(i.entered_cost, 0) AS ordered_entered,
-                   IF(i.id IS NULL, 0, i.qty - {ReceivedSql} - {WrittenOffSql}) AS owed_raw
+                   di.qty_over, di.qty_damaged, di.qty_wrong
             FROM delivery_items di
             INNER JOIN products p ON p.id = di.product_id
             INNER JOIN categories c ON c.id = p.category_id
-            LEFT JOIN purchase_order_items i ON i.id = di.po_item_id
             WHERE di.delivery_id = @b
             ORDER BY di.id
             """, c))
@@ -979,11 +957,6 @@ public partial class AuthService
                     Convert.ToDecimal(r["line_cost"]),
                     Convert.ToDecimal(r["expected_profit"]),
                     Units.Normalize(r["unit"]),
-                    Convert.ToInt64(r["on_order"]) != 0,
-                    Convert.ToDecimal(r["ordered"]),
-                    Convert.ToDecimal(r["ordered_cost"]),
-                    Convert.ToDecimal(r["ordered_entered"]),
-                    Math.Max(0m, Convert.ToDecimal(r["owed_raw"])),
                     Convert.ToDecimal(r["qty_over"]),
                     Convert.ToDecimal(r["qty_damaged"]),
                     Convert.ToDecimal(r["qty_wrong"])));
@@ -992,7 +965,7 @@ public partial class AuthService
 
         return new BatchDetailDto(
             id, batchNo, status, deliveryDate, supplierId, totalCost, expectedProfit, sentAt,
-            company, address, contact, createdBy, sentBy, items, poId, poNo);
+            company, address, contact, createdBy, sentBy, items);
     }
 
     // What this supplier company charged the last time it delivered this item.
@@ -1084,20 +1057,13 @@ public partial class AuthService
         try
         {
             using var c = OpenDb();
-            // a batch made from a purchase order keeps the order's supplier: only its date can change
             int rows = Exec(c, null,
-                "UPDATE deliveries SET supplier_id = @s, delivery_date = @d " +
-                "WHERE id = @id AND (status = 'draft' OR (status = 'checking' AND supplier_id = @s))",
+                "UPDATE deliveries SET supplier_id = @s, delivery_date = @d WHERE id = @id AND status = 'draft'",
                 ("@s", supplierId), ("@d", deliveryDate.Date), ("@id", batchId));
 
             var status = Scal(c, null, "SELECT status FROM deliveries WHERE id = @id", ("@id", batchId))?.ToString();
             if (status == null) return BatchResult.NotFound;
-            if (rows == 0 && !OrderMath.IsOpenStatus(status)) return BatchResult.NotDraft;
-            if (rows == 0 && status == "checking")
-            {
-                var same = Scal(c, null, "SELECT id FROM deliveries WHERE id = @id AND supplier_id = @s", ("@id", batchId), ("@s", supplierId));
-                if (same == null) return BatchResult.NotDraft;
-            }
+            if (rows == 0 && status != "draft") return BatchResult.NotDraft;
 
             var no = Scal(c, null, "SELECT batch_no FROM deliveries WHERE id = @id", ("@id", batchId));
             AuditDelivery(userId, "EDIT", "Changed details of batch " + no + " from the mobile app");
@@ -1119,8 +1085,6 @@ public partial class AuthService
         if (rows == 1)
         {
             AuditDelivery(userId, "DELETE", "Deleted draft batch " + no + " from the mobile app");
-            // a batch made from an order changes what the order shows as being checked
-            try { Exec(c, null, "INSERT INTO change_log (module) VALUES ('purchase_orders')"); } catch (MySqlException) { }
             return BatchResult.Ok;
         }
         return BatchExists(c, batchId) ? BatchResult.NotDraft : BatchResult.NotFound;
@@ -1194,9 +1158,8 @@ public partial class AuthService
 
                 object? existing = null;
                 decimal? keptCost = null;
-                bool onOrder = false;
                 using (var ecmd = MakeCmd(c, tx,
-                    "SELECT id, cost_price, po_item_id FROM delivery_items WHERE delivery_id = @b AND product_id = @p LIMIT 1",
+                    "SELECT id, cost_price FROM delivery_items WHERE delivery_id = @b AND product_id = @p LIMIT 1",
                     new (string, object?)[] { ("@b", batchId), ("@p", productId) }))
                 using (var er = ecmd.ExecuteReader())
                 {
@@ -1204,19 +1167,8 @@ public partial class AuthService
                     {
                         existing = er["id"];
                         keptCost = Convert.ToDecimal(er["cost_price"]);
-                        onOrder = er["po_item_id"] is not DBNull;
                     }
                 }
-                if (onOrder)
-                {
-                    // a line of the purchase order is checked, not typed again (its over / damaged counts would not fit)
-                    tx.Rollback();
-                    return BatchResult.OnOrder;
-                }
-                // an item of the order added by hand (its line was removed earlier) still counts for the order
-                var poItem = Scal(c, tx,
-                    "SELECT i.id FROM deliveries d INNER JOIN purchase_order_items i ON i.po_id = d.purchase_order_id " +
-                    "WHERE d.id = @b AND i.product_id = @p", ("@b", batchId), ("@p", productId));
 
                 if (PriceApproval.NeedsApproval(unitCost, last?.CostPrice, keptCost))
                 {
@@ -1249,11 +1201,11 @@ public partial class AuthService
                 {
                     Exec(c, tx, """
                         INSERT INTO delivery_items
-                            (delivery_id, product_id, po_item_id, qty, qty_remaining, cost_price, cost_mode,
+                            (delivery_id, product_id, qty, qty_remaining, cost_price, cost_mode,
                              pack_size, entered_cost, selling_price, line_cost, expected_profit)
-                        VALUES (@b, @p, @poi, @q, 0, @c, @m, @k, @e, @s, @lc, @ep)
+                        VALUES (@b, @p, @q, 0, @c, @m, @k, @e, @s, @lc, @ep)
                         """,
-                        ("@b", batchId), ("@p", productId), ("@poi", poItem), ("@q", pieces), ("@c", unitCost),
+                        ("@b", batchId), ("@p", productId), ("@q", pieces), ("@c", unitCost),
                         ("@m", modeText), ("@k", packSize), ("@e", enteredCost), ("@s", price),
                         ("@lc", lineCost), ("@ep", profit));
                 }
@@ -1308,9 +1260,8 @@ public partial class AuthService
 
     // Puts the batch into inventory: stock goes up, the latest cost and selling price are saved
     // on each product, every item gets a stock-in movement, and the batch is locked. All or nothing.
-    // A batch made from a purchase order also sends what was found over, damaged or wrong straight back out
-    // to Supplier Returns (waiting for a letter), so the stock and its history always add up. The order must
-    // still be sent. The same as the desktop's DeliveryRepository.SendToInventory.
+    // What was found over, damaged or wrong goes straight back out to Supplier Returns (waiting for a letter),
+    // so the stock and its history always add up. The same as the desktop's DeliveryRepository.SendToInventory.
     public BatchResult SendDeliveryBatch(int batchId, int userId)
     {
         string batchNo = "";
@@ -1330,34 +1281,21 @@ public partial class AuthService
                     return BatchExists(c, batchId) ? BatchResult.NotDraft : BatchResult.NotFound;
                 }
 
-                int supplierId, poId;
-                string poNo;
+                int supplierId;
                 using (var hcmd = MakeCmd(c, tx,
-                    "SELECT d.batch_no, d.supplier_id, COALESCE(d.purchase_order_id, 0) AS po_id, COALESCE(po.po_no, '') AS po_no " +
-                    "FROM deliveries d LEFT JOIN purchase_orders po ON po.id = d.purchase_order_id WHERE d.id = @b",
+                    "SELECT batch_no, supplier_id FROM deliveries WHERE id = @b",
                     new (string, object?)[] { ("@b", batchId) }))
                 using (var hr = hcmd.ExecuteReader())
                 {
                     hr.Read();
                     batchNo = hr["batch_no"].ToString()!;
                     supplierId = Convert.ToInt32(hr["supplier_id"]);
-                    poId = Convert.ToInt32(hr["po_id"]);
-                    poNo = hr["po_no"].ToString()!;
-                }
-                if (poId > 0)
-                {
-                    var poStatus = Scal(c, tx, "SELECT status FROM purchase_orders WHERE id = @p FOR UPDATE", ("@p", poId))?.ToString();
-                    if (poStatus != "sent")
-                    {
-                        tx.Rollback();
-                        return BatchResult.OrderClosed;
-                    }
                 }
 
-                var items = new List<(int Id, int ProductId, int? PoItemId, decimal Qty, decimal Cost, decimal Price, decimal LineCost, decimal Profit, string Unit,
+                var items = new List<(int Id, int ProductId, decimal Qty, decimal Cost, decimal Price, decimal LineCost, decimal Profit, string Unit,
                                       decimal Over, decimal Damaged, decimal Wrong)>();
                 using (var cmd = MakeCmd(c, tx,
-                    "SELECT i.id, i.product_id, i.po_item_id, i.qty, i.cost_price, i.selling_price, i.line_cost, i.expected_profit, p.unit, " +
+                    "SELECT i.id, i.product_id, i.qty, i.cost_price, i.selling_price, i.line_cost, i.expected_profit, p.unit, " +
                     "i.qty_over, i.qty_damaged, i.qty_wrong " +
                     "FROM delivery_items i INNER JOIN products p ON p.id = i.product_id WHERE i.delivery_id = @b ORDER BY i.id",
                     new (string, object?)[] { ("@b", batchId) }))
@@ -1368,7 +1306,6 @@ public partial class AuthService
                         items.Add((
                             Convert.ToInt32(r["id"]),
                             Convert.ToInt32(r["product_id"]),
-                            r["po_item_id"] is DBNull ? null : Convert.ToInt32(r["po_item_id"]),
                             Convert.ToDecimal(r["qty"]),
                             Convert.ToDecimal(r["cost_price"]),
                             Convert.ToDecimal(r["selling_price"]),
@@ -1427,14 +1364,14 @@ public partial class AuthService
                         if (q <= 0m) continue;
                         back += q;
                         anyReturn = true;
-                        string note = "Found when checking " + batchNo + (poNo.Length > 0 ? " (order " + poNo + ")" : "");
+                        string note = "Found when checking " + batchNo;
                         int returnId;
                         using (var rcmd = MakeCmd(c, tx, """
                             INSERT INTO supplier_returns
-                                (product_id, supplier_id, delivery_id, delivery_item_id, po_item_id, po_treatment, qty, unit_cost, reason, note, status, created_by)
-                            VALUES (@p, @s, @d, @i, @po, 'checking', @q, @c, @r, @n, 'pending', @u)
+                                (product_id, supplier_id, delivery_id, delivery_item_id, po_treatment, qty, unit_cost, reason, note, status, created_by)
+                            VALUES (@p, @s, @d, @i, 'checking', @q, @c, @r, @n, 'pending', @u)
                             """,
-                            new (string, object?)[] { ("@p", it.ProductId), ("@s", supplierId), ("@d", batchId), ("@i", it.Id), ("@po", it.PoItemId),
+                            new (string, object?)[] { ("@p", it.ProductId), ("@s", supplierId), ("@d", batchId), ("@i", it.Id),
                                                       ("@q", q), ("@c", it.Cost), ("@r", reason), ("@n", note), ("@u", user) }))
                         {
                             rcmd.ExecuteNonQuery();
@@ -1464,7 +1401,6 @@ public partial class AuthService
                     ("@u", user), ("@b", batchId));
                 // tables without a trigger signal the other laptops and phones by hand
                 if (anyReturn) Exec(c, tx, "INSERT INTO change_log (module) VALUES ('supplier_returns')");
-                if (poId > 0) Exec(c, tx, "INSERT INTO change_log (module) VALUES ('purchase_orders')");
 
                 tx.Commit();
             }
