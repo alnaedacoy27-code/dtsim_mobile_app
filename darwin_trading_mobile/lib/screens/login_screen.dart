@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../services/api_service.dart';
+import '../services/text_limits.dart';
 import '../services/app_logo.dart';
 import '../services/brand.dart';
 import 'home_shell.dart';
@@ -183,12 +185,14 @@ class _LoginScreenState extends State<LoginScreen> {
                       const SizedBox(height: 26),
                       TextField(
                         controller: _username,
+                        inputFormatters: [LengthLimitingTextInputFormatter(TextLimits.username)],
                         textInputAction: TextInputAction.next,
                         decoration: const InputDecoration(labelText: 'Username', prefixIcon: Icon(Icons.person_outline)),
                       ),
                       const SizedBox(height: 14),
                       TextField(
                         controller: _password,
+                        inputFormatters: [LengthLimitingTextInputFormatter(TextLimits.password)],
                         obscureText: _obscure,
                         onSubmitted: (_) => _apiLogin(),
                         decoration: InputDecoration(

@@ -1,11 +1,13 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../services/brand.dart';
 import '../models/supplier_models.dart';
 import '../services/api_service.dart';
 import '../services/contact_actions.dart';
 import '../services/live_sync.dart' show suppliersChanged;
 import '../services/session_guard.dart';
+import '../services/text_limits.dart';
 import 'supplier_detail_screen.dart';
 import 'supplier_form_screen.dart';
 
@@ -121,6 +123,7 @@ class _SuppliersScreenState extends State<SuppliersScreen> {
             padding: const EdgeInsets.fromLTRB(18, 14, 18, 8),
             child: TextField(
               controller: _search,
+              inputFormatters: [LengthLimitingTextInputFormatter(TextLimits.search)],
               onChanged: (v) {
                 setState(() {});
                 _onSearchChanged(v);

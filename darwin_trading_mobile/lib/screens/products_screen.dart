@@ -1,11 +1,13 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../services/brand.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import '../services/units.dart';
 import '../models/inventory_models.dart';
 import '../services/api_service.dart';
 import '../services/session_guard.dart';
+import '../services/text_limits.dart';
 import 'category_dialog.dart';
 import '../services/live_sync.dart' show productsChanged;
 import 'product_detail_screen.dart';
@@ -275,6 +277,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
             padding: const EdgeInsets.fromLTRB(18, 14, 18, 8),
             child: TextField(
               controller: _search,
+              inputFormatters: [LengthLimitingTextInputFormatter(TextLimits.search)],
               onChanged: (value) {
                 setState(() {});
                 _onSearchChanged(value);

@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../services/brand.dart';
 import '../models/inventory_models.dart';
 import '../services/api_service.dart';
 import '../services/box_rules.dart';
 import '../services/local_store.dart';
 import '../services/session_guard.dart';
+import '../services/text_limits.dart';
 import '../services/live_sync.dart' show productsChanged;
 import '../services/units.dart';
 import 'product_form_screen.dart';
@@ -487,11 +489,13 @@ class _BoxPriceSheetState extends State<_BoxPriceSheet> {
               const Text('An Admin or the Superadmin must approve this box price change.'),
               TextField(
                 controller: _user,
+                inputFormatters: [LengthLimitingTextInputFormatter(TextLimits.username)],
                 enabled: !_saving,
                 decoration: const InputDecoration(labelText: "Admin's username"),
               ),
               TextField(
                 controller: _pass,
+                inputFormatters: [LengthLimitingTextInputFormatter(TextLimits.password)],
                 enabled: !_saving,
                 obscureText: true,
                 decoration: const InputDecoration(labelText: "Admin's password"),

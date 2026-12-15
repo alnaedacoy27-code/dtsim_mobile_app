@@ -8,6 +8,7 @@ import '../models/inventory_models.dart';
 import '../services/units.dart';
 import '../services/api_service.dart';
 import '../services/session_guard.dart';
+import '../services/text_limits.dart';
 import '../services/live_sync.dart' show deliveriesChanged;
 import 'products_screen.dart' show formatMoney;
 
@@ -550,6 +551,7 @@ class _ProductPickerPageState extends State<_ProductPickerPage> {
             padding: const EdgeInsets.fromLTRB(18, 12, 18, 8),
             child: TextField(
               controller: _search,
+              inputFormatters: [LengthLimitingTextInputFormatter(TextLimits.search)],
               autofocus: false,
               onChanged: (v) {
                 _debounce?.cancel();
@@ -1274,11 +1276,13 @@ Future<({String username, String password})?> _askPriceApproval(BuildContext con
         const SizedBox(height: 8),
         TextField(
           controller: user,
+          inputFormatters: [LengthLimitingTextInputFormatter(TextLimits.username)],
           autofocus: true,
           decoration: const InputDecoration(labelText: "Admin's username"),
         ),
         TextField(
           controller: pass,
+          inputFormatters: [LengthLimitingTextInputFormatter(TextLimits.password)],
           obscureText: true,
           decoration: const InputDecoration(labelText: "Admin's password"),
         ),

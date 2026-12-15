@@ -4,6 +4,7 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import '../models/inventory_models.dart';
 import '../services/api_service.dart';
 import '../services/session_guard.dart';
+import '../services/text_limits.dart';
 import '../services/box_rules.dart';
 import '../services/units.dart';
 import 'category_dialog.dart';
@@ -189,7 +190,7 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
           children: [
             TextFormField(
               controller: _name,
-              maxLength: 150,
+              maxLength: TextLimits.productName,
               textCapitalization: TextCapitalization.words,
               decoration: const InputDecoration(
                 labelText: 'Product name',
@@ -197,7 +198,9 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
                 counterText: '',
               ),
               validator: (v) =>
-                  (v == null || v.trim().isEmpty) ? 'Enter the product name.' : null,
+                  (v == null || v.trim().isEmpty)
+                      ? 'Enter the product name.'
+                      : tooLong('The product name', v, TextLimits.productName),
             ),
             const SizedBox(height: 14),
             if (_loadingCategories)
@@ -243,13 +246,14 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
             const SizedBox(height: 14),
             TextFormField(
               controller: _measurement,
-              maxLength: 100,
+              maxLength: TextLimits.measurement,
               decoration: const InputDecoration(
                 labelText: 'Measurement / size (optional)',
                 helperText: 'Each size is its own item, e.g. 10mm x 6m',
                 prefixIcon: Icon(Icons.straighten),
                 counterText: '',
               ),
+              validator: (v) => tooLong('The measurement', v ?? '', TextLimits.measurement),
             ),
             const SizedBox(height: 18),
             if (!_editing)
@@ -265,7 +269,7 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
               const SizedBox(height: 6),
               TextFormField(
                 controller: _barcode,
-                maxLength: 30,
+                maxLength: TextLimits.barcode,
                 inputFormatters: [
                   FilteringTextInputFormatter.allow(RegExp(r'[A-Za-z0-9-]')),
                 ],
@@ -280,7 +284,9 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
                   ),
                 ),
                 validator: (v) =>
-                    (v == null || v.trim().isEmpty) ? 'Enter or scan the barcode.' : null,
+                    (v == null || v.trim().isEmpty)
+                        ? 'Enter or scan the barcode.'
+                        : tooLong('The barcode', v, TextLimits.barcode),
               ),
             ],
             const SizedBox(height: 14),

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../models/inventory_models.dart';
 import '../services/api_service.dart';
 import '../services/session_guard.dart';
+import '../services/text_limits.dart';
 
 /// Asks for a category name (and optional description), creates it in the
 /// shared database and returns it, or null if cancelled.
@@ -83,7 +84,7 @@ class _CategoryDialogState extends State<_CategoryDialog> {
             TextField(
               controller: _name,
               autofocus: true,
-              maxLength: 100,
+              maxLength: TextLimits.categoryName,
               textCapitalization: TextCapitalization.words,
               decoration: const InputDecoration(
                 labelText: 'Category name',
@@ -94,7 +95,7 @@ class _CategoryDialogState extends State<_CategoryDialog> {
             const SizedBox(height: 10),
             TextField(
               controller: _description,
-              maxLength: 255,
+              maxLength: TextLimits.categoryDescription,
               decoration: const InputDecoration(
                 labelText: 'Description (optional)',
                 counterText: '',

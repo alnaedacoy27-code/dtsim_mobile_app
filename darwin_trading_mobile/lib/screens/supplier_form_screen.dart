@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import '../models/supplier_models.dart';
 import '../services/api_service.dart';
 import '../services/session_guard.dart';
+import '../services/text_limits.dart';
 
 /// Add a supplier, or edit one when [supplier] is given. The same rules as the desktop:
 /// company, contact person, an 11-digit mobile number starting with 09 and the address are
@@ -31,7 +32,6 @@ class _SupplierFormScreenState extends State<SupplierFormScreen> {
   static final _titleRx = RegExp(r"^[\p{L}\p{N} .,#'/()&\-]+$", unicode: true);
   // addresses also take + : ; (a Google Maps Plus Code such as G4J5+WV6, "Blk 3; Lot 5")
   static final _addressRx = RegExp(r"^[\p{L}\p{N} .,#'/()&\-+:;]+$", unicode: true);
-  static const _maxAddress = 200;
   static final _personRx = RegExp(r"^[\p{L} '.\-]+$", unicode: true);
   static final _mobileRx = RegExp(r'^09\d{9}$');
   static final _emailRx = RegExp(
@@ -87,7 +87,7 @@ class _SupplierFormScreenState extends State<SupplierFormScreen> {
     if (t.isEmpty) return 'Enter the company name.';
     if (t.length < 2) return 'The company name is too short.';
     if (!_titleRx.hasMatch(t)) return "Letters, numbers and . , # ' / ( ) & - only.";
-    return null;
+    return tooLong('The company name', t, TextLimits.companyName);
   }
 
   String? _checkPerson(String? v) {
@@ -96,7 +96,7 @@ class _SupplierFormScreenState extends State<SupplierFormScreen> {
     if (!_personRx.hasMatch(t) || t.replaceAll(RegExp(r"[^\p{L}]", unicode: true), '').length < 2) {
       return "A name: letters, space, ' . - only.";
     }
-    return null;
+    return tooLong('The contact person', t, TextLimits.personName);
   }
 
   String? _checkNumber(String? v) {
@@ -112,7 +112,7 @@ class _SupplierFormScreenState extends State<SupplierFormScreen> {
     final t = _tidyAddress(v ?? '');
     if (t.isEmpty) return 'Enter the address of this branch.';
     if (t.length < 2) return 'The address is too short.';
-    if (t.length > _maxAddress) return 'The address can be at most $_maxAddress characters (now ${t.length}).';
+    if (t.length > TextLimits.address) return 'The address can be at most ${TextLimits.address} characters (now ${t.length}).';
     if (!_addressRx.hasMatch(t)) {
       final bad = t.runes.map(String.fromCharCode).where((c) => !_addressRx.hasMatch(c)).toSet().join(' ');
       return "These characters are not allowed: $bad";
@@ -184,7 +184,7 @@ class _SupplierFormScreenState extends State<SupplierFormScreen> {
           children: [
             TextFormField(
               controller: _company,
-              maxLength: 100,
+              maxLength: TextLimits.companyName,
               textCapitalization: TextCapitalization.words,
               decoration: const InputDecoration(
                 labelText: 'Company name',
@@ -196,7 +196,7 @@ class _SupplierFormScreenState extends State<SupplierFormScreen> {
             const SizedBox(height: 14),
             TextFormField(
               controller: _person,
-              maxLength: 100,
+              maxLength: TextLimits.personName,
               textCapitalization: TextCapitalization.words,
               decoration: const InputDecoration(
                 labelText: 'Contact person',
@@ -235,7 +235,7 @@ class _SupplierFormScreenState extends State<SupplierFormScreen> {
             const SizedBox(height: 14),
             TextFormField(
               controller: _address,
-              maxLength: 255, // room for a pasted address; it is tidied, then checked against 200
+              maxLength: 255, // room for a pasted address; it is tidied, then checked against the limit
               minLines: 2,
               maxLines: 3,
               textCapitalization: TextCapitalization.words,

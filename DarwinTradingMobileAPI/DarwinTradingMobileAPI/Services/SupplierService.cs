@@ -53,8 +53,6 @@ public class SupplierService
     private static readonly Regex EmailRx = new(
         @"^[A-Za-z0-9_%+\-]+(\.[A-Za-z0-9_%+\-]+)*@([A-Za-z0-9]([A-Za-z0-9\-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,24}$");
 
-    public const int MaxName = 100;
-    public const int MaxAddress = 200;
     public const int MaxEmail = 100;
 
     public SupplierService(IConfiguration configuration)
@@ -244,12 +242,12 @@ public class SupplierService
         em = e.Length == 0 ? null : e;
 
         if (co.Length == 0) return "Enter the company name.";
-        if (co.Length < 2 || co.Length > MaxName) return "The company name must be 2 to " + MaxName + " characters.";
+        if (co.Length < 2 || co.Length > TextLimits.CompanyName) return "The company name must be 2 to " + TextLimits.CompanyName + " characters.";
         if (!TitleRx.IsMatch(co) || !co.Any(char.IsLetterOrDigit))
             return "The company name can have letters, numbers and . , # ' / ( ) & - only.";
 
         if (pe.Length == 0) return "Enter the contact person.";
-        if (pe.Length > MaxName) return "The contact person can be at most " + MaxName + " characters.";
+        if (pe.Length > TextLimits.PersonName) return "The contact person can be at most " + TextLimits.PersonName + " characters.";
         if (!PersonRx.IsMatch(pe) || pe.Count(char.IsLetter) < 2)
             return "The contact person must be a name (letters, space, ' . - only).";
 
@@ -257,7 +255,7 @@ public class SupplierService
         if (!MobileRx.IsMatch(nu)) return "The contact number must be 11 digits starting with 09, for example 09171234567.";
 
         if (ad.Length == 0) return "Enter the company address.";
-        if (ad.Length < 2 || ad.Length > MaxAddress) return "The address must be 2 to " + MaxAddress + " characters.";
+        if (ad.Length < 2 || ad.Length > TextLimits.Address) return "The address must be 2 to " + TextLimits.Address + " characters.";
         if (!AddressRx.IsMatch(ad) || !ad.Any(char.IsLetterOrDigit))
             return "The address can have letters, numbers, spaces and . , # ' / ( ) & - + : ; only.";
 

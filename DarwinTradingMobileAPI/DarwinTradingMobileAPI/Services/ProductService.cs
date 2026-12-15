@@ -43,7 +43,7 @@ public class ProductService
 {
     private readonly string _connectionString;
 
-    private static readonly Regex BarcodeRx = new("^[A-Za-z0-9-]{1,30}$");
+    private static readonly Regex BarcodeRx = new("^[A-Za-z0-9-]{1,20}$");
     private static readonly Regex SpacesRx = new(@"\s+");
 
     public ProductService(IConfiguration configuration)
@@ -369,15 +369,16 @@ public class ProductService
         if (!cols.ContainsKey("name"))
             return new CategoryOutcome(ProductResult.Failed, 0, "", "The categories table has no name column.");
 
-        long nameMax = cols["name"].MaxLen ?? 100;
+        long nameMax = Math.Min(cols["name"].MaxLen ?? TextLimits.CategoryName, TextLimits.CategoryName);
         if (n.Length > nameMax)
             return new CategoryOutcome(ProductResult.Invalid, 0, "",
                 "The category name is too long (" + nameMax + " characters at most).");
 
         bool hasDesc = cols.TryGetValue("description", out var descCol);
-        if (hasDesc && d.Length > (descCol.MaxLen ?? 255))
+        long descMax = Math.Min(descCol.MaxLen ?? TextLimits.CategoryDescription, TextLimits.CategoryDescription);
+        if (hasDesc && d.Length > descMax)
             return new CategoryOutcome(ProductResult.Invalid, 0, "",
-                "The description is too long (" + (descCol.MaxLen ?? 255) + " characters at most).");
+                "The description is too long (" + descMax + " characters at most).");
 
         foreach (var (col, info) in cols)
         {
@@ -436,10 +437,11 @@ public class ProductService
         b = string.IsNullOrWhiteSpace(barcode) ? null : barcode.Trim();
 
         if (n.Length == 0) return "Enter the product name.";
-        if (n.Length > 150) return "The product name is too long (150 characters at most).";
-        if (m.Length > 100) return "The measurement is too long (100 characters at most).";
+        var longText = TextLimits.Problem("product name", n, TextLimits.ProductName);
+        if (longText.Length == 0) longText = TextLimits.Problem("measurement", m, TextLimits.Measurement);
+        if (longText.Length > 0) return longText;
         if (b != null && !BarcodeRx.IsMatch(b))
-            return "The barcode may only contain letters, numbers and dashes (30 characters at most).";
+            return "The barcode may only contain letters, numbers and dashes (" + TextLimits.Barcode + " characters at most).";
         return Units.ThresholdProblem(threshold, unit);
     }
 
